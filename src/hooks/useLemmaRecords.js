@@ -10,12 +10,13 @@ export function useLemmaRecords(table, options = {}) {
   const [refreshKey, setRefreshKey] = useState(0);
   const { filters, sort, limit } = options;
 
-  const depsKey = [table, limit, JSON.stringify(filters), JSON.stringify(sort), refreshKey].join("::");
+  const safeLimit = limit != null ? Math.min(Number(limit) || 200, 1000) : 200;
+  const depsKey = [table, safeLimit, JSON.stringify(filters), JSON.stringify(sort), refreshKey].join("::");
 
   useEffect(() => {
     let mounted = true;
     setLoading(true);
-    const queryOptions = { filters, sort, limit };
+    const queryOptions = { filters, sort, limit: safeLimit };
     queryOptions._t = Date.now();
     client.records.list(table, queryOptions)
       .then((res) => {
@@ -33,5 +34,3 @@ export function useLemmaRecords(table, options = {}) {
 
   return { data, total, loading, error, refresh };
 }
-
-

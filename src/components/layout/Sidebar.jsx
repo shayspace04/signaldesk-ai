@@ -25,7 +25,7 @@ function Badge({ value }) {
   if (value == null) return null;
   return (
     <span className="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-zinc-900 px-1.5 text-[10px] font-semibold text-white dark:bg-white dark:text-zinc-900">
-      {value > 99 ? "99+" : value}
+      {value > 999 ? "999+" : value}
     </span>
   );
 }

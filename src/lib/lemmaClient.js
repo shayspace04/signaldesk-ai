@@ -32,18 +32,16 @@ function removeStorageToken() {
 const envToken = import.meta.env.DEV ? import.meta.env.VITE_LEMMA_TOKEN : null;
 const stored = getStorageToken();
 
-if (stored && envToken && stored === envToken && isTokenExpired(envToken)) {
-  removeStorageToken();
+if (envToken && !isTokenExpired(envToken)) {
+  if (!stored || isTokenExpired(stored) || stored !== envToken) {
+    try {
+      localStorage.setItem("lemma_token", envToken);
+    } catch {
+      // ignore storage errors
+    }
+  }
 } else if (stored && isTokenExpired(stored)) {
   removeStorageToken();
-}
-
-if (!getStorageToken() && envToken && !isTokenExpired(envToken)) {
-  try {
-    localStorage.setItem("lemma_token", envToken);
-  } catch {
-    // ignore storage errors
-  }
 }
 
 const client = new LemmaClient({

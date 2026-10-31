@@ -1,7 +1,8 @@
 #input_type_name: EscalateIncidentInput
 #output_type_name: EscalateIncidentOutput
 #function_name: escalate_incident
-"""Escalate an incident to a higher severity and send Gmail alert if High/Critical."""
+"""Escalate an incident to a higher severity and send Gmail alert if High/Critical with end-to-end tracking."""
+import re
 from datetime import datetime, timezone
 from typing import Optional
 from pydantic import BaseModel
@@ -11,6 +12,8 @@ MANAGER_EMAIL = "shay24test@gmail.com"
 
 SEVERITY_RANK = {"low": 0, "normal": 1, "high": 2, "urgent": 3}
 SEVERITY_LABEL = {"low": "Low", "normal": "Medium", "high": "High", "urgent": "Critical"}
+
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 def _items(rows):
     if rows is None:
@@ -49,6 +52,7 @@ class EscalateIncidentInput(BaseModel):
     new_severity: str
     workspace_name: Optional[str] = None
     dashboard_link: Optional[str] = None
+    recipient_email: Optional[str] = None
 
 class EscalateIncidentOutput(BaseModel):
     incident_id: str
@@ -56,6 +60,9 @@ class EscalateIncidentOutput(BaseModel):
     new_severity: str
     email_sent: bool = False
     slack_alert_sent: bool = False
+    gmail_message_id: Optional[str] = None
+    email_delivery_status: Optional[str] = None
+    failure_reason: Optional[str] = None
 
 async def escalate_incident(ctx: FunctionContext, data: EscalateIncidentInput) -> EscalateIncidentOutput:
     pod = Pod.from_env()
@@ -64,8 +71,8 @@ async def escalate_incident(ctx: FunctionContext, data: EscalateIncidentInput) -
     if not inc:
         raise RuntimeError(f"incident {data.incident_id} not found")
 
-    old_sev = inc.get("severity", "normal")
-    new_sev = data.new_severity
+    old_sev = (inc.get("severity") or "normal").lower()
+    new_sev = (data.new_severity or "normal").lower()
     old_rank = SEVERITY_RANK.get(old_sev, 0)
     new_rank = SEVERITY_RANK.get(new_sev, 0)
 
@@ -87,13 +94,17 @@ async def escalate_incident(ctx: FunctionContext, data: EscalateIncidentInput) -
 
     email_sent = False
     slack_sent = False
+    gmail_message_id = None
+    email_delivery_status = inc.get("email_delivery_status")
+    failure_reason = None
+    target_recipient = (data.recipient_email or inc.get("recipient") or MANAGER_EMAIL).strip()
 
     if new_sev in ("high", "urgent"):
         sev_label = SEVERITY_LABEL.get(new_sev, "High")
         ws_name = data.workspace_name or inc.get("workspaceName") or "SignalDesk"
         dash_link = data.dashboard_link or f"https://incident-desk.apps.lemma.work/incidents/{data.incident_id}"
 
-        # Send Slack alert
+        # Send Slack alert (dedup: skip if already sent for this severity)
         try:
             alert_msg = (f"🚨 Incident Escalated – SignalDesk\n\nIncident:\n{inc.get('title', 'Unknown')}\n\n"
                          f"Severity escalated from {SEVERITY_LABEL.get(old_sev, old_sev)} to {sev_label}\n\n"
@@ -103,8 +114,46 @@ async def escalate_incident(ctx: FunctionContext, data: EscalateIncidentInput) -
         except Exception:
             pass
 
-        # Send email alert (dedup: skip if already sent)
-        if not inc.get("email_sent"):
+        # Deduplication check for escalation email
+        already_sent_for_sev = False
+        existing_audit = _items(pod.records.list("audit_logs", filter=[
+            {"field": "resource_id", "op": "eq", "value": data.incident_id},
+        ], limit=20))
+        for a in existing_audit:
+            d = a.get("details") or {}
+            if a.get("action") in ("email.alert_accepted", "manager.email_sent"):
+                if d.get("notification_type") == "incident_escalated" and d.get("severity") == new_sev:
+                    already_sent_for_sev = True
+                    break
+
+        if already_sent_for_sev:
+            email_sent = True
+            email_delivery_status = inc.get("email_delivery_status") or "accepted_by_gmail"
+            gmail_message_id = inc.get("gmail_message_id")
+        elif not EMAIL_REGEX.match(target_recipient):
+            failure_reason = f"Invalid recipient email address: '{target_recipient}'"
+            email_delivery_status = "failed"
+            try:
+                pod.records.update("incidents", data.incident_id, {
+                    "email_delivery_status": "failed",
+                    "email_failure_reason": failure_reason,
+                    "recipient": target_recipient,
+                })
+            except Exception:
+                pass
+            _audit(pod, "email.alert_failed", actor_type="system",
+                   resource_type="incident", resource_id=data.incident_id,
+                   details={
+                       "incident_id": data.incident_id,
+                       "recipient": target_recipient,
+                       "notification_type": "incident_escalated",
+                       "failure_reason": failure_reason,
+                       "delivery_status": "failed",
+                       "retry_status": "none",
+                       "severity": new_sev,
+                   },
+                   workspace_id=ws_id, workspace_name=ws_name)
+        else:
             linked_ticket_titles = []
             try:
                 ticket_links = _items(pod.records.list("ticket_incidents", filter=[
@@ -128,6 +177,7 @@ async def escalate_incident(ctx: FunctionContext, data: EscalateIncidentInput) -
                 except Exception:
                     pass
 
+            email_subject = f"[{sev_label.upper()}] Incident Escalated – {inc.get('title', 'Unknown')}"
             email_body = (
                 f"🚨 Incident Escalated – SignalDesk\n\n"
                 f"Incident ID: {data.incident_id}\n"
@@ -147,41 +197,113 @@ async def escalate_incident(ctx: FunctionContext, data: EscalateIncidentInput) -
                 f"Dashboard Link: {dash_link}\n"
             )
 
-            try:
-                gmail_resp = pod.connectors.execute("gmail", "GMAIL_SEND_EMAIL", {
-                    "to": MANAGER_EMAIL,
-                    "subject": f"[{sev_label}] Incident Escalated – {inc.get('title', 'Unknown')}",
-                    "body": email_body,
-                })
-                gmail_msg_id = None
-                if gmail_resp:
-                    raw = getattr(gmail_resp, "result", gmail_resp)
-                    if isinstance(raw, dict):
-                        gmail_msg_id = raw.get("id") or raw.get("message_id") or raw.get("thread_id") or raw.get("gmail_message_id")
-                    elif hasattr(raw, "to_dict"):
-                        d = raw.to_dict()
-                        gmail_msg_id = d.get("id") or d.get("message_id") or d.get("thread_id") or d.get("gmail_message_id")
+            send_succeeded = False
+            last_error = None
+            raw_resp = None
+
+            for attempt in range(1, 3):
+                try:
+                    gmail_resp = pod.connectors.execute("gmail", "GMAIL_SEND_EMAIL", {
+                        "recipient_email": target_recipient,
+                        "subject": email_subject,
+                        "body": email_body,
+                    })
+                    raw_resp = getattr(gmail_resp, "result", gmail_resp)
+                    if isinstance(raw_resp, dict):
+                        if raw_resp.get("successful") is False:
+                            last_error = raw_resp.get("error") or "Gmail API returned unsuccessful"
+                            continue
+                        gmail_message_id = (
+                            raw_resp.get("id")
+                            or raw_resp.get("messageId")
+                            or raw_resp.get("message_id")
+                            or (raw_resp.get("data", {}) if isinstance(raw_resp.get("data"), dict) else {}).get("id")
+                            or raw_resp.get("threadId")
+                        )
+                    elif hasattr(raw_resp, "to_dict"):
+                        d = raw_resp.to_dict()
+                        gmail_message_id = d.get("id") or d.get("message_id") or d.get("thread_id")
+
+                    send_succeeded = True
+                    break
+                except Exception as e:
+                    last_error = str(e)
+
+            now_iso = datetime.now(timezone.utc).isoformat()
+
+            if send_succeeded:
                 email_sent = True
-                now_iso = datetime.now(timezone.utc).isoformat()
+                email_delivery_status = "accepted_by_gmail"
                 try:
                     pod.records.update("incidents", data.incident_id, {
                         "email_sent": True,
                         "email_sent_at": now_iso,
-                        "recipient": MANAGER_EMAIL,
-                        "gmail_message_id": gmail_msg_id,
+                        "recipient": target_recipient,
+                        "gmail_message_id": gmail_message_id,
+                        "email_delivery_status": "accepted_by_gmail",
+                        "email_subject": email_subject,
+                        "email_failure_reason": None,
+                        "email_retry_status": "none",
                     })
                 except Exception:
                     pass
+
+                _audit(pod, "email.alert_accepted", actor_type="system",
+                       resource_type="incident", resource_id=data.incident_id,
+                       details={
+                           "incident_id": data.incident_id,
+                           "recipient": target_recipient,
+                           "notification_type": "incident_escalated",
+                           "subject": email_subject,
+                           "sending_timestamp": now_iso,
+                           "provider_response": {"id": gmail_message_id} if gmail_message_id else {},
+                           "delivery_status": "accepted_by_gmail",
+                           "failure_reason": None,
+                           "retry_status": "none",
+                           "severity": new_sev,
+                           "old_severity": old_sev,
+                           "title": inc.get("title"),
+                           "gmail_message_id": gmail_message_id,
+                       },
+                       workspace_id=ws_id, workspace_name=ws_name)
+                # Keep manager.email_sent for backwards compatibility
                 _audit(pod, "manager.email_sent", actor_type="system",
                        resource_type="incident", resource_id=data.incident_id,
-                       details={"to": MANAGER_EMAIL, "severity": new_sev,
+                       details={"to": target_recipient, "severity": new_sev,
                                 "title": inc.get("title"), "escalated_from": old_sev,
-                                "gmail_message_id": gmail_msg_id},
+                                "gmail_message_id": gmail_message_id},
                        workspace_id=ws_id, workspace_name=ws_name)
-            except Exception as e:
-                _audit(pod, "manager.email_error", actor_type="system",
+            else:
+                email_sent = False
+                failure_reason = str(last_error or "Unknown Gmail sending error")
+                is_transient = "rate" in failure_reason.lower() or "50" in failure_reason or "timeout" in failure_reason.lower()
+                email_delivery_status = "retry_required" if is_transient else "failed"
+                retry_status = "retry_required" if is_transient else "exhausted"
+
+                try:
+                    pod.records.update("incidents", data.incident_id, {
+                        "email_delivery_status": email_delivery_status,
+                        "email_failure_reason": failure_reason,
+                        "email_retry_status": retry_status,
+                        "recipient": target_recipient,
+                        "email_subject": email_subject,
+                    })
+                except Exception:
+                    pass
+
+                _audit(pod, "email.alert_failed", actor_type="system",
                        resource_type="incident", resource_id=data.incident_id,
-                       details={"error": str(e), "to": MANAGER_EMAIL, "severity": new_sev},
+                       details={
+                           "incident_id": data.incident_id,
+                           "recipient": target_recipient,
+                           "notification_type": "incident_escalated",
+                           "subject": email_subject,
+                           "sending_timestamp": now_iso,
+                           "provider_response": {},
+                           "delivery_status": email_delivery_status,
+                           "failure_reason": failure_reason,
+                           "retry_status": retry_status,
+                       },
                        workspace_id=ws_id, workspace_name=ws_name)
 
     return EscalateIncidentOutput(
@@ -190,4 +312,7 @@ async def escalate_incident(ctx: FunctionContext, data: EscalateIncidentInput) -
         new_severity=new_sev,
         email_sent=email_sent,
         slack_alert_sent=slack_sent,
+        gmail_message_id=gmail_message_id,
+        email_delivery_status=email_delivery_status,
+        failure_reason=failure_reason,
     )

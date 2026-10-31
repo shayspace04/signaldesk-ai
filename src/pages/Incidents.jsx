@@ -1,7 +1,7 @@
 import { motion } from "framer-motion";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { ShieldAlert, CheckCircle2, Loader2, ArrowUp, ExternalLink, RefreshCw, MessageSquare, Clock, ChevronRight, CheckCheck, AlertCircle } from "lucide-react";
+import { ShieldAlert, CheckCircle2, Loader2, ArrowUp, ExternalLink, RefreshCw, MessageSquare, Clock, ChevronRight, CheckCheck, AlertCircle, Mail, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useLemmaRecords } from "@/hooks/useLemmaRecords";
 import { useLinearSync, SYNC_STATUS } from "@/hooks/useLinearSync";
@@ -14,7 +14,7 @@ import { format } from "date-fns";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { workspaceFilter } from "@/lib/workspaceConfig";
 import { createNotification } from "@/lib/notifications";
-import { escalateIncident } from "@/lib/incidentWorkflow";
+import { escalateIncident, runGmailAlert, verifyIncidentDelivery, retryGmailAlert } from "@/lib/incidentWorkflow";
 import { deriveWorkflowStage } from "@/lib/workflowStage";
 import { addLinearComment, fetchLinearComments, backfillLinearMetadata } from "@/lib/engineeringHandoff";
 
@@ -65,6 +65,47 @@ export default function Incidents() {
   const [linearComments, setLinearComments] = useState([]);
   const [fetchingComments, setFetchingComments] = useState(false);
   const [commentError, setCommentError] = useState(null);
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
+  const [retryingEmail, setRetryingEmail] = useState(false);
+
+  const handleVerifyEmail = async () => {
+    if (!current) return;
+    setVerifyingEmail(true);
+    try {
+      const res = await verifyIncidentDelivery(current.id);
+      if (res?.delivered) {
+        toast.success(`Verified: delivered to ${res.recipient} (${res.delivery_location} folder)`);
+        emitRefresh("incidents");
+      } else {
+        toast.info(res?.message || "Email not yet found in recipient inbox/spam. Check again in a few moments.");
+      }
+    } catch (err) {
+      toast.error(err?.message || "Failed to verify email delivery");
+    } finally {
+      setVerifyingEmail(false);
+    }
+  };
+
+  const handleRetryEmail = async () => {
+    if (!current) return;
+    setRetryingEmail(true);
+    const toastId = toast.loading("Sending incident alert via Gmail...");
+    try {
+      const res = await retryGmailAlert(current);
+      if (res?.status === "accepted_by_gmail" || res?.deliveryStatus === "accepted_by_gmail") {
+        toast.success("Incident alert accepted by Gmail", { id: toastId });
+        emitRefresh("incidents");
+      } else if (res?.status === "skipped") {
+        toast.info(`Alert skipped: ${res.reason}`, { id: toastId });
+      } else {
+        toast.error(`Failed to send alert: ${res?.error || "Unknown error"}`, { id: toastId });
+      }
+    } catch (err) {
+      toast.error(err?.message || "Failed to send alert", { id: toastId });
+    } finally {
+      setRetryingEmail(false);
+    }
+  };
 
   const filtered = linearFilter === "all" ? incidents : linearFilter === "escalated"
     ? incidents.filter((i) => i.linearIssueId)
@@ -364,13 +405,31 @@ export default function Incidents() {
                     <ChevronRight size={12} className="mt-1 text-muted dark:text-muted-dark" />
                   </div>
                   <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#202024]">
-                    <p className="text-xs text-muted dark:text-muted-dark">Alert</p>
-                    {current.email_sent ? (
+                    <p className="text-xs text-muted dark:text-muted-dark">Alert Status</p>
+                    {current.email_delivery_status === "delivered" ? (
                       <p className="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                        <CheckCircle2 size={12} /> Email sent
+                        <CheckCheck size={12} /> Delivered
+                      </p>
+                    ) : current.email_delivery_status === "accepted_by_gmail" || current.email_sent ? (
+                      <p className="mt-1 text-xs font-medium text-blue-600 dark:text-blue-400 flex items-center gap-1">
+                        <CheckCircle2 size={12} /> Accepted by Gmail
+                      </p>
+                    ) : current.email_delivery_status === "sending" ? (
+                      <p className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                        <Loader2 size={12} className="animate-spin" /> Sending...
+                      </p>
+                    ) : current.email_delivery_status === "retry_required" ? (
+                      <p className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                        <RefreshCw size={12} /> Retry required
+                      </p>
+                    ) : current.email_delivery_status === "failed" ? (
+                      <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400 flex items-center gap-1">
+                        <AlertCircle size={12} /> Delivery failed
                       </p>
                     ) : (
-                      <p className="mt-1 text-xs font-medium text-muted dark:text-muted-dark">Not sent</p>
+                      <p className="mt-1 text-xs font-medium text-muted dark:text-muted-dark">
+                        {current.severity === "high" || current.severity === "urgent" ? "Pending" : "Not required"}
+                      </p>
                     )}
                   </div>
                   {current.owner_user_id && <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#202024]"><p className="text-xs text-muted dark:text-muted-dark">Owner</p><p className="mt-1 text-sm font-medium text-primary">{current.owner_user_id}</p></div>}
@@ -392,6 +451,91 @@ export default function Incidents() {
                     </div>
                   </div>
                 )}
+
+                {/* Gmail Incident Alert Card */}
+                <div className="rounded-xl border border-emerald-100 dark:border-emerald-900/30 bg-emerald-50/40 dark:bg-emerald-950/10 p-4 mb-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                      <Mail size={12} /> Gmail Incident Alert
+                    </h3>
+                    <div className="flex items-center gap-2">
+                      <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                        current.email_delivery_status === "delivered" ? "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300" :
+                        current.email_delivery_status === "accepted_by_gmail" || current.email_sent ? "bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300" :
+                        current.email_delivery_status === "failed" ? "bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-300" :
+                        current.email_delivery_status === "retry_required" ? "bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300" :
+                        current.email_delivery_status === "sending" ? "bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300" :
+                        "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400"
+                      }`}>
+                        {current.email_delivery_status === "delivered" ? "Delivered" :
+                         current.email_delivery_status === "accepted_by_gmail" || current.email_sent ? "Accepted by Gmail" :
+                         current.email_delivery_status === "failed" ? "Failed" :
+                         current.email_delivery_status === "retry_required" ? "Retry Required" :
+                         current.email_delivery_status === "sending" ? "Sending..." :
+                         (current.severity === "high" || current.severity === "urgent") ? "Pending" : "Not Required"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-lg bg-white dark:bg-[#202024] p-2.5">
+                        <p className="text-[10px] text-muted dark:text-muted-dark">Recipient</p>
+                        <p className="text-xs font-medium text-primary truncate" title={current.recipient || "shay24test@gmail.com"}>
+                          {current.recipient || "shay24test@gmail.com"}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white dark:bg-[#202024] p-2.5">
+                        <p className="text-[10px] text-muted dark:text-muted-dark">Gmail Message ID</p>
+                        <p className="text-xs font-medium text-primary font-mono truncate" title={current.gmail_message_id || "—"}>
+                          {current.gmail_message_id || "—"}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white dark:bg-[#202024] p-2.5">
+                        <p className="text-[10px] text-muted dark:text-muted-dark">Email Subject</p>
+                        <p className="text-xs font-medium text-primary truncate" title={current.email_subject || `[${(current.severity || "").toUpperCase()}] ${current.title}`}>
+                          {current.email_subject || `[${(current.severity || "").toUpperCase()}] ${current.title}`}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white dark:bg-[#202024] p-2.5">
+                        <p className="text-[10px] text-muted dark:text-muted-dark">Sent Timestamp</p>
+                        <p className="text-xs font-medium text-primary">
+                          {current.email_sent_at ? format(new Date(current.email_sent_at), "MMM d, HH:mm:ss") : "—"}
+                        </p>
+                      </div>
+                    </div>
+
+                    {current.email_failure_reason && (
+                      <div className="rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 p-2.5 text-xs text-red-700 dark:text-red-300 flex items-start gap-2">
+                        <AlertCircle size={14} className="mt-0.5 shrink-0 text-red-600 dark:text-red-400" />
+                        <div>
+                          <p className="font-semibold">Delivery Failure:</p>
+                          <p className="mt-0.5 font-mono text-[11px]">{current.email_failure_reason}</p>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        onClick={handleVerifyEmail}
+                        disabled={verifyingEmail || (!current.email_sent && current.email_delivery_status !== "accepted_by_gmail")}
+                        className="flex items-center gap-1.5 rounded-lg border border-border dark:border-border-dark bg-white dark:bg-[#202024] px-3 py-1.5 text-xs font-medium text-primary hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-all disabled:opacity-40">
+                        {verifyingEmail ? <Loader2 size={12} className="animate-spin" /> : <CheckCheck size={12} />}
+                        Verify Mailbox Delivery
+                      </button>
+
+                      {(current.email_delivery_status === "failed" || current.email_delivery_status === "retry_required" || (!current.email_sent && (current.severity === "high" || current.severity === "urgent"))) && (
+                        <button
+                          onClick={handleRetryEmail}
+                          disabled={retryingEmail}
+                          className="flex items-center gap-1.5 rounded-lg bg-emerald-600 dark:bg-emerald-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 dark:hover:bg-emerald-400 transition-all disabled:opacity-50">
+                          {retryingEmail ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
+                          {current.email_delivery_status === "failed" ? "Retry Alert" : "Send Alert Now"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
 
                 <div className="rounded-xl border border-indigo-100 dark:border-indigo-900/30 bg-indigo-50/50 dark:bg-indigo-950/10 p-4">
                   <div className="flex items-center justify-between mb-3">

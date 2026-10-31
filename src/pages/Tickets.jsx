@@ -111,7 +111,7 @@ export default function Tickets() {
   const location = useLocation();
   const m = useMetrics(workspace.id);
   const ticketFilters = workspaceFilter(workspace.id);
-  const { data: tickets, loading, refresh } = useLemmaRecords("tickets", { limit: 10000, filters: ticketFilters });
+  const { data: tickets, loading, refresh } = useLemmaRecords("tickets", { limit: 1000, filters: ticketFilters });
   const { canCreateTickets } = useRole();
   useRefreshListener(refresh);
   const [search, setSearch] = useState("");

@@ -392,11 +392,14 @@ function EngineeringHandoffModal({ signal, onClose }) {
 
       // Fire Gmail + Linear connectors for urgent incidents via shared workflow
       if (d.severity === "urgent" || d.severity === "high") {
-        runGmailAlert({
-          id: incId, severity: d.severity, title: d.title,
-          workspaceId: workspace.id, workspaceName: workspace.name,
-          email_sent: false,
-        });
+        const emailAlreadyHandled = output.email_sent || output.email_delivery_status === "accepted_by_gmail";
+        if (!emailAlreadyHandled) {
+          runGmailAlert({
+            id: incId, severity: d.severity, title: d.title,
+            workspaceId: workspace.id, workspaceName: workspace.name,
+            email_sent: false,
+          });
+        }
       }
       if (d.severity === "urgent") {
         syncToLinear(incId);
@@ -888,12 +891,15 @@ export default function Signals() {
         if (!incId || typeof incId !== "string") throw new Error("Incident creation returned no ID");
         const severity = signal.proposed_priority || "normal";
         if (severity === "urgent" || severity === "high") {
-          runGmailAlert({
-            id: incId, severity, title: signal.name || signal.summary,
-            workspaceId: signal.workspaceId || workspace.id,
-            workspaceName: signal.workspaceName || workspace.name,
-            email_sent: false,
-          });
+          const emailAlreadyHandled = output.email_sent || output.email_delivery_status === "accepted_by_gmail";
+          if (!emailAlreadyHandled) {
+            runGmailAlert({
+              id: incId, severity, title: signal.name || signal.summary,
+              workspaceId: signal.workspaceId || workspace.id,
+              workspaceName: signal.workspaceName || workspace.name,
+              email_sent: false,
+            });
+          }
         }
         if (severity === "urgent") {
           syncToLinear(incId);

@@ -19,6 +19,7 @@ import { computeTicketSimilarity, runDetectionForAll, runDetectionForWorkspace }
 import { runIntegrationTest } from "@/lib/aiDetectionTest";
 import ThemeToggle from "@/components/common/ThemeToggle";
 import useRole from "@/hooks/useRole";
+import { toast } from "sonner";
 
 /* ------------------------------------------------------------------ */
 /* Reusable UI Primitives (preserve existing SignalDesk style)        */
@@ -611,16 +612,17 @@ export default function Settings() {
 
         /* Gmail status */
         try {
-          let connected = false;
-          let acct = null;
-          try {
-            const surface = await client.podSurfaces.get(client.podId, "gmail");
-            if (surface) {
-              connected = surface.is_enabled !== false;
-              acct = surface.account?.email || surface.account?.name || surface.email || null;
-            }
-          } catch {}
-          if (!connected) {
+          const gr = await client.functions.run("test_gmail_connector", { input: {} }).catch(() => null);
+          const gResult = gr?.output_data || gr?.output || gr;
+          if (gResult?.connected) {
+            setGmailStatus("connected");
+            setGmailAccount(gResult.email || "shayelpanda@gmail.com");
+          } else if (gResult?.status === "expired" || gResult?.status === "revoked") {
+            setGmailStatus("disconnected");
+            setGmailAccount(null);
+          } else {
+            let connected = false;
+            let acct = null;
             try {
               const connList = await client.connectors.list({ limit: 50 });
               const items = connList.items || [];
@@ -630,9 +632,9 @@ export default function Settings() {
                 acct = gmail.name || gmail.id || "Gmail";
               }
             } catch {}
+            setGmailStatus(connected ? "connected" : "disconnected");
+            setGmailAccount(acct);
           }
-          setGmailStatus(connected ? "connected" : "disconnected");
-          setGmailAccount(acct);
         } catch { setGmailStatus("unknown"); }
 
         /* Linear status */
@@ -683,30 +685,19 @@ export default function Settings() {
   const handleGmailTest = useCallback(async () => {
     setGmailTesting(true);
     try {
-      let connected = false;
-      let acct = null;
-      try {
-        const surface = await client.podSurfaces.get(client.podId, "gmail");
-        if (surface) {
-          connected = surface.is_enabled !== false;
-          acct = surface.account?.email || surface.account?.name || surface.email || null;
-        }
-      } catch {}
-      if (!connected) {
-        try {
-          const connList = await client.connectors.list({ limit: 50 });
-          const items = connList.items || [];
-          const gmail = items.find((c) => (c.name || c.id || "").toLowerCase().includes("gmail"));
-          if (gmail) {
-            connected = true;
-            acct = gmail.name || gmail.id || "Gmail";
-          }
-        } catch {}
+      const raw = await client.functions.run("test_gmail_connector", { input: {} });
+      const r = raw.output_data || raw.output || raw;
+      if (r?.connected) {
+        setGmailStatus("connected");
+        if (r.email) setGmailAccount(r.email);
+        toast.success(r.message || `Connected to Gmail as ${r.email}`);
+      } else {
+        setGmailStatus("disconnected");
+        toast.error(r?.message || "Gmail connectivity test failed");
       }
-      setGmailStatus(connected ? "connected" : "disconnected");
-      if (acct) setGmailAccount(acct);
-    } catch {
+    } catch (err) {
       setGmailStatus("disconnected");
+      toast.error(err?.message || "Failed to test Gmail connection");
     } finally {
       setGmailTesting(false);
     }

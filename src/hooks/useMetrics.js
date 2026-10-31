@@ -42,7 +42,7 @@ export function useMetrics(workspaceId, options = {}) {
 
   const metricsFilter = useMemo(() => workspaceFilter(workspaceId), [workspaceId]);
 
-  const tHook = useLemmaRecords("tickets", { limit: 10000, filters: metricsFilter });
+  const tHook = useLemmaRecords("tickets", { limit: 1000, filters: metricsFilter });
   const sHook = useLemmaRecords("signals", { limit: 1000, filters: metricsFilter });
   const iHook = useLemmaRecords("incidents", { limit: 500, filters: metricsFilter });
   const dHook = useLemmaRecords("drafts", { limit: 500, filters: metricsFilter });

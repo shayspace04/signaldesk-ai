@@ -21,6 +21,19 @@ const STAGE_LABELS = {
 };
 
 const WS_TABLES = ["tickets", "signals", "incidents", "memory_entries", "audit_logs", "drafts"];
+const ALL_DEMO_TABLES = [
+  "tickets",
+  "signals",
+  "incidents",
+  "drafts",
+  "memory_entries",
+  "audit_logs",
+  "ticket_incidents",
+  "ticket_signals",
+  "approvals",
+  "user_roles",
+  "d",
+];
 
 const REFERENCE_FIELDS = {
   tickets: ["signal_id", "outage_id"],
@@ -36,7 +49,16 @@ const REFERENCE_FIELDS = {
 const AUTO_FIELDS = new Set(["id", "number", "created_at", "updated_at", "user_id"]);
 
 function generateId() {
-  return crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    try {
+      return crypto.randomUUID();
+    } catch {}
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
 
 let _backupCache = {};
@@ -59,87 +81,52 @@ function remapValue(value, idMap) {
 
 // ─── Clear ──────────────────────────────────────────────────────
 
-async function clearTable(table, filter) {
-  let total = 0;
-  let cursor;
-  do {
-    const args = { limit: 200 };
-    if (filter) args.filters = [filter];
-    if (cursor) args.cursor = cursor;
+async function clearTable(table) {
+  let totalDeleted = 0;
+  while (true) {
     try {
-      const page = await client.records.list(table, args);
+      const page = await client.records.list(table, { limit: 200 });
       const items = page.items || page.records || page.data || [];
-      if (items.length > 0) {
-        await Promise.all(items.map(rec =>
-          client.records.delete(table, rec.id).catch(() => {})
-        ));
-        total += items.length;
+      if (!items.length) break;
+
+      const ids = items.map(r => r.id).filter(Boolean);
+      if (!ids.length) break;
+
+      try {
+        if (client?.records?.bulk?.delete) {
+          await client.records.bulk.delete(table, ids);
+          totalDeleted += ids.length;
+        } else {
+          throw new Error("bulk.delete not available");
+        }
+      } catch (bulkErr) {
+        await Promise.all(ids.map(id => client.records.delete(table, id).catch(() => {})));
+        totalDeleted += ids.length;
       }
-      cursor = page.cursor || page.nextCursor || null;
-    } catch { cursor = null; }
-  } while (cursor);
-  return total;
-}
 
-async function deleteByWorkspace() {
-  const clearCombos = DEMO_WS_IDS.flatMap(wsId =>
-    WS_TABLES.map(table => ({ wsId, table }))
-  );
-
-  const actionPrefixes = ["incident.", "manager.", "email.", "demo.", "ticket.", "signal.", "linear.", "draft.", "knowledge."];
-  const auditCombos = DEMO_WS_IDS.flatMap(wsId =>
-    actionPrefixes.map(prefix => ({ wsId, prefix }))
-  );
-
-  const junctionTables = ["ticket_signals", "ticket_incidents", "approvals", "user_roles", "d"];
-
-  const [clearResults, auditResults, junctionResults] = await Promise.all([
-    Promise.all(clearCombos.map(({ wsId, table }) =>
-      clearTable(table, { field: "workspaceId", op: "eq", value: wsId })
-    )),
-    Promise.all(auditCombos.map(async ({ wsId, prefix }) => {
-      let subTotal = 0;
-      let cursor;
-      do {
-        const prefixFilter = { field: "action", op: "like", value: `${prefix}%` };
-        const args = { filters: [prefixFilter], limit: 200 };
-        if (cursor) args.cursor = cursor;
-        try {
-          const page = await client.records.list("audit_logs", args);
-          const items = page.items || page.records || page.data || [];
-          const toDelete = items.filter(rec => {
-            const detailWs = rec.details?.workspaceId || rec.details?.workspace_id || rec.workspaceId;
-            return detailWs === wsId || DEMO_WS_IDS.includes(detailWs) || !detailWs;
-          });
-          if (toDelete.length > 0) {
-            await Promise.all(toDelete.map(rec =>
-              client.records.delete("audit_logs", rec.id).catch(() => {})
-            ));
-            subTotal += toDelete.length;
-          }
-          cursor = page.cursor || page.nextCursor || null;
-        } catch { cursor = null; }
-      } while (cursor);
-      return subTotal;
-    })),
-    Promise.all(junctionTables.map(t => clearTable(t))),
-  ]);
-
-  return clearResults.reduce((a, b) => a + b, 0)
-       + auditResults.reduce((a, b) => a + b, 0)
-       + junctionResults.reduce((a, b) => a + b, 0);
+      if (items.length < 200) break;
+    } catch (err) {
+      console.warn(`[clearTable] Error listing ${table}:`, err?.message || err);
+      break;
+    }
+  }
+  return totalDeleted;
 }
 
 export async function clearEnterpriseDemo(onProgress) {
-  if (onProgress) onProgress({ type: "status", status: "clearing", message: "Clearing demo data..." });
-  const count = await deleteByWorkspace();
+  if (onProgress) onProgress({ type: "status", status: "clearing", message: "Clearing all demo data..." });
+
+  const results = await Promise.all(ALL_DEMO_TABLES.map(table => clearTable(table)));
+  const count = results.reduce((a, b) => a + b, 0);
+
   window.dispatchEvent(new CustomEvent(DEMO_CLEAR_EVENT));
   emitRefresh();
+
   if (onProgress) onProgress({ type: "status", status: "cleared", count });
   return count;
 }
 
-// ─── Parallel batch create (no sequential loops) ────────────────
+// ─── Parallel batch create (using bulk API) ────────────────────
 
 async function batchCreate(table, items) {
   if (!items.length) return 0;
@@ -150,29 +137,32 @@ async function batchCreate(table, items) {
     chunks.push(items.slice(i, i + CHUNK_SIZE));
   }
 
-  const results = await Promise.all(chunks.map(chunk =>
-    Promise.all(chunk.map(async ({ fields }) => {
-      try {
-        await client.records.create(table, fields);
-        return 1;
-      } catch (err) {
-        if (err?.code === "DATASTORE_CONFLICT" || /already exists.*id/i.test(err?.message || "")) {
-          fields.id = generateId();
-          try {
-            await client.records.create(table, fields);
-            return 1;
-          } catch (retryErr) {
-            console.error(`[create] RETRY FAILED ${table}/${fields.id}: ${retryErr?.message || retryErr}`);
-            return 0;
-          }
-        }
-        console.error(`[create] FAILED ${table}/${fields.id}: ${err?.message || err}`);
-        return 0;
+  let totalCreated = 0;
+  for (const chunk of chunks) {
+    const records = chunk.map(i => i.fields);
+    try {
+      if (client?.records?.bulk?.create) {
+        await client.records.bulk.create(table, records);
+        totalCreated += records.length;
+      } else {
+        throw new Error("bulk.create not available");
       }
-    }))
-  ));
+    } catch (bulkErr) {
+      console.warn(`[bulk.create] failed for ${table}, falling back to single create:`, bulkErr?.message || bulkErr);
+      const results = await Promise.all(records.map(async fields => {
+        try {
+          await client.records.create(table, fields);
+          return 1;
+        } catch (err) {
+          console.error(`[create] FAILED ${table}/${fields.id}:`, err?.message || err);
+          return 0;
+        }
+      }));
+      totalCreated += results.reduce((a, b) => a + b, 0);
+    }
+  }
 
-  return results.flat().reduce((a, b) => a + b, 0);
+  return totalCreated;
 }
 
 // ─── Generate all data in memory ───────────────────────────────
@@ -229,21 +219,25 @@ async function generateAllData() {
 
 function enrichTicketRelationships(allData) {
   const wsCatTickets = {};
+  const wsTickets = {};
   for (const ticket of allData.tickets || []) {
     const ws = ticket.fields.workspaceId;
     const cat = ticket.fields.category || "general";
     if (!wsCatTickets[ws]) wsCatTickets[ws] = {};
     if (!wsCatTickets[ws][cat]) wsCatTickets[ws][cat] = [];
     wsCatTickets[ws][cat].push(ticket);
+
+    if (!wsTickets[ws]) wsTickets[ws] = [];
+    wsTickets[ws].push(ticket);
   }
 
   // Assign example_ticket_ids to signals and set signal_id on linked tickets
   for (const signal of allData.signals || []) {
     const ws = signal.fields.workspaceId;
     const cat = signal.fields.category || "general";
-    const count = signal.fields.evidence_count ?? 0;
-    const pool = wsCatTickets[ws]?.[cat] || [];
-    const selected = count > 0 ? pool.slice(0, count) : [];
+    const pool = wsCatTickets[ws]?.[cat]?.length ? wsCatTickets[ws][cat] : (wsTickets[ws] || []);
+    const count = Math.max(1, signal.fields.evidence_count ?? 5);
+    const selected = pool.slice(0, count);
     const selectedIds = selected.map(t => t.fields.id);
     signal.fields.example_ticket_ids = selectedIds;
     for (const ticket of selected) {
@@ -254,11 +248,16 @@ function enrichTicketRelationships(allData) {
   // Assign ticket_ids and affected counts to incidents
   for (const incident of allData.incidents || []) {
     const signalId = incident.fields.signal_id;
-    if (!signalId) { console.warn(`[enrich] incident ${incident.fields.id?.slice(0,8)}: no signal_id`); continue; }
-    const signal = allData.signals?.find(s => s.fields.id === signalId);
-    if (!signal) { console.warn(`[enrich] incident ${incident.fields.id?.slice(0,8)}: signal ${signalId.slice(0,8)} not found`); continue; }
+    if (!signalId) {
+      // Find signal in same workspace
+      const ws = incident.fields.workspaceId;
+      const wsSignals = (allData.signals || []).filter(s => s.fields.workspaceId === ws);
+      if (wsSignals.length > 0) {
+        incident.fields.signal_id = wsSignals[0].fields.id;
+      }
+    }
+    const signal = allData.signals?.find(s => s.fields.id === incident.fields.signal_id);
     const ticketIds = signal?.fields?.example_ticket_ids || [];
-    if (!ticketIds.length) { console.warn(`[enrich] incident ${incident.fields.id?.slice(0,8)}: signal ${signalId.slice(0,8)} has 0 example_ticket_ids`); continue; }
     incident.fields.ticket_ids = ticketIds;
     incident.fields.ticket_count = ticketIds.length;
     incident.fields.affected_ticket_count = ticketIds.length;
@@ -286,6 +285,8 @@ export async function launchEnterpriseDemo(onProgress) {
     list: c.records.list.bind(c.records),
     get: c.records.get.bind(c.records),
     delete: c.records.delete.bind(c.records),
+    bulkCreate: c.records?.bulk?.create?.bind(c.records.bulk),
+    bulkDelete: c.records?.bulk?.delete?.bind(c.records.bulk),
     run: c.functions.run.bind(c.functions),
   };
   c.records.create = (...a) => { apiCounts.POST++; return _orig.create(...a); };
@@ -293,6 +294,12 @@ export async function launchEnterpriseDemo(onProgress) {
   c.records.list = (...a) => { apiCounts.GET++; return _orig.list(...a); };
   c.records.get = (...a) => { apiCounts.GET++; return _orig.get(...a); };
   c.records.delete = (...a) => { apiCounts.DELETE++; return _orig.delete(...a); };
+  if (c.records?.bulk?.create) {
+    c.records.bulk.create = (...a) => { apiCounts.POST++; return _orig.bulkCreate(...a); };
+  }
+  if (c.records?.bulk?.delete) {
+    c.records.bulk.delete = (...a) => { apiCounts.DELETE++; return _orig.bulkDelete(...a); };
+  }
   c.functions.run = (...a) => { apiCounts.FUNC++; return _orig.run(...a); };
 
   const mark = (label) => { phaseTimes[label] = Date.now(); };
@@ -312,12 +319,11 @@ export async function launchEnterpriseDemo(onProgress) {
     if (onProgress) onProgress(detail);
   };
 
-  // ── Phase 0: Clear ──────────────────────────────────────────
+  // ── Phase 0: Clear all existing demo data ───────────────────
   mark("clear");
   try {
     if (onProgress) onProgress({ type: "status", status: "clearing" });
-    await deleteByWorkspace();
-    window.dispatchEvent(new CustomEvent(DEMO_CLEAR_EVENT));
+    await clearEnterpriseDemo();
     if (onProgress) onProgress({ type: "status", status: "cleared" });
   } catch {}
   markEnd("clear");
@@ -412,7 +418,7 @@ export async function launchEnterpriseDemo(onProgress) {
 
   await createPhase("memory_entries", "Knowledge");
 
-  // audit_logs + drafts: no dependencies between them, run in parallel
+  // audit_logs + drafts: run in parallel
   mark("remaining");
   await Promise.all([
     createPhase("audit_logs", "Activity Logs"),
@@ -482,6 +488,8 @@ export async function launchEnterpriseDemo(onProgress) {
   c.records.list = _orig.list;
   c.records.get = _orig.get;
   c.records.delete = _orig.delete;
+  if (_orig.bulkCreate) c.records.bulk.create = _orig.bulkCreate;
+  if (_orig.bulkDelete) c.records.bulk.delete = _orig.bulkDelete;
   c.functions.run = _orig.run;
 
   // ── Deferred Connectors (after complete event) ────────────
