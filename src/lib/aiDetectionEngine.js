@@ -217,12 +217,12 @@ const STOP_WORDS = new Set([
   "the","a","an","and","or","but","in","on","at","to","for","of","with","by",
   "from","as","is","was","are","were","be","been","being","have","has","had",
   "do","does","did","will","would","can","could","should","may","might",
-  "shall","not","no","nor","this","that","these","those","it","its",
+  "shall","this","that","these","those","it","its",
   "i","you","he","she","we","they","me","him","her","us","them","my","your",
   "his","her","our","their","who","which","what","when","where","why","how",
   "all","each","every","both","few","more","most","some","any","such","only",
   "own","same","so","than","too","very","just","because","about","after",
-  "before","between","into","through","during","without","within","along",
+  "before","between","into","through","during","within","along",
   "up","down","out","off","over","under","again","further","then","once",
   "here","there","when","where","why","how","all","each","every","both",
   "am","pm","etc","eg","ie","vs","per","via",
@@ -346,7 +346,47 @@ function tokenizeOriginal(text) {
   return text.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !STOP_WORDS.has(w));
 }
 
+// Narrow, conservative fault-evidence guard. This is not general linguistic NLI.
+const FAULT_WORD = "(?:fail(?:s|ed|ing|ure|ures)?|error(?:s)?|outage(?:s)?|time[ -]?out(?:s)?|timed out|down|unavailable|crash(?:es|ed|ing)?|broken)";
+const FAULT_MODIFIER = "(?:a|an|any|the|longer|been|being|experiencing|seeing|reporting|observed|detected|actual|known|payment|gateway|server|network|checkout|system|service|login|database|app|connection|request|transaction)";
+const DENIED_FAULT = new RegExp("\\b(?:no|not|never|without)\\s+(?:" + FAULT_MODIFIER + "\\s+){0,4}" + FAULT_WORD + "\\b", "i");
+const POST_DENIED_FAULT = new RegExp("\\b" + FAULT_WORD + "\\s+(?:is|was|were|are|has been|have been)?\\s*(?:not (?:present|observed|detected|reproduced|occurring)|resolved|cleared)\\b", "i");
+
+export function explicitlyDeniesFault(ticket) {
+  const text = [ticket.title, ticket.body || ticket.description].filter(Boolean).join(". ")
+    .toLowerCase().replace(/[’']/g, "'")
+    .replace(/\b(?:isn|aren|wasn|weren|hasn|haven|hadn|doesn|didn|don|won|wouldn|couldn|shouldn|can)n?'t\b/g, "not");
+  return DENIED_FAULT.test(text) || POST_DENIED_FAULT.test(text);
+}
+
+function workspaceFilters(workspaceId) {
+  return [{ field: "workspaceId", op: "eq", value: workspaceId }];
+}
+
+function inWorkspace(record, workspaceId) {
+  return !!record && typeof workspaceId === "string" && !!workspaceId && record.workspaceId === workspaceId;
+}
+
+function recordItems(response) {
+  const rows = response?.items || response?.records || response?.data || [];
+  return Array.isArray(rows) ? rows : [];
+}
+
+function verifiedToolId(result, field, name) {
+  const errors = result?.errors;
+  const hasErrors = errors && (typeof errors === "object" ? Object.keys(errors).length > 0 : Boolean(errors));
+  if (result?.status !== "completed" || result.error || hasErrors) {
+    throw new Error(name + " did not complete successfully");
+  }
+  const id = result.output_data?.[field] || result[field];
+  if (typeof id !== "string" || !id.trim()) throw new Error(name + " did not return a record " + field);
+  return id;
+}
+
 export function computeTicketSimilarity(ticketA, ticketB) {
+  if (explicitlyDeniesFault(ticketA) || explicitlyDeniesFault(ticketB)) {
+    return { total: 0, factors: { titleSim: 0, descSim: 0, catSim: 0, tagSim: 0, custSim: 0, priSim: 0, catBoost: 0, evidenceExcluded: "explicit_fault_denial" } };
+  }
   /* Stemmed tokens for word overlap and trigram matching */
   const titleStemA = tokenize(ticketA.title || "");
   const titleStemB = tokenize(ticketB.title || "");
@@ -500,12 +540,11 @@ function generateRootCauseSummary(tickets) {
 /* ── Dedup functions ────────────────────────────────────────────── */
 async function findExistingSignalForTicket(ticketId, workspaceId) {
   try {
-    const filters = workspaceId && workspaceId !== "signaldesk"
-      ? [{ field: "workspaceId", op: "eq", value: workspaceId }]
-      : undefined;
+    const filters = workspaceFilters(workspaceId);
     const res = await client.records.list("signals", { limit: 50, filters });
-    const signals = res.items || res.records || res.data || [];
+    const signals = recordItems(res).filter(s => inWorkspace(s, workspaceId));
     return signals.find((s) => {
+      if (["rejected", "memory", "resolved", "closed"].includes(s.status)) return false;
       const linked = s.example_ticket_ids || s.linked_ticket_ids || s.ticket_ids || [];
       return linked.includes(ticketId);
     }) || null;
@@ -517,14 +556,14 @@ async function findActiveSignalByClusterId(clusterId, workspaceId) {
   return null;
 }
 
-async function findExistingIncidentBySignalId(signalId) {
+async function findExistingIncidentBySignalId(signalId, workspaceId) {
   try {
     const res = await client.records.list("incidents", {
       limit: 50,
-      filters: [{ field: "signal_id", op: "eq", value: signalId }],
+      filters: [...workspaceFilters(workspaceId), { field: "signal_id", op: "eq", value: signalId }],
     });
     const incidents = res.items || res.records || res.data || [];
-    return incidents.find((i) => i.status !== "resolved" && i.status !== "closed") || null;
+    return incidents.find((i) => inWorkspace(i, workspaceId) && i.signal_id === signalId && i.status !== "resolved" && i.status !== "closed") || null;
   } catch { return null; }
 }
 
@@ -579,15 +618,15 @@ function buildClusterDescription(cluster) {
 }
 
 /* ── Historical root cause check ────────────────────────────────── */
-async function loadExistingSignalsAndIncidents() {
+async function loadExistingSignalsAndIncidents(workspaceId) {
   try {
     const [sigRes, incRes] = await Promise.allSettled([
-      client.records.list("signals", { limit: 200 }),
-      client.records.list("incidents", { limit: 200 }),
+      client.records.list("signals", { limit: 200, filters: workspaceFilters(workspaceId) }),
+      client.records.list("incidents", { limit: 200, filters: workspaceFilters(workspaceId) }),
     ]);
     const signals = (sigRes.status === "fulfilled" ? sigRes.value.items || sigRes.value.records || sigRes.value.data || [] : []);
     const incidents = (incRes.status === "fulfilled" ? incRes.value.items || incRes.value.records || incRes.value.data || [] : []);
-    return { signals, incidents };
+    return { signals: signals.filter(s => inWorkspace(s, workspaceId)), incidents: incidents.filter(i => inWorkspace(i, workspaceId)) };
   } catch {
     return { signals: [], incidents: [] };
   }
@@ -654,27 +693,20 @@ async function createSignalFromCluster(cluster, workspaceId, workspaceName) {
     input: requestPayload,
   });
 
-  /* STEP 7 */
-  console.log("FULL RAW RESPONSE");
-  console.log("success:", signalResult.status === "completed" ? true : false);
-  console.log("signal id:", signalResult.output_data?.signal_id || signalResult.signal_id || signalResult.id);
-  console.log("output_data:", JSON.stringify(signalResult.output_data, null, 2));
-  console.log("errors:", signalResult.errors || signalResult.error || "none");
-
-  const signalId = signalResult.output_data?.signal_id || signalResult.signal_id || signalResult.id;
-  if (!signalId) {
-    console.error("create_signal returned no signal_id. Raw result keys:", Object.keys(signalResult));
-    throw new Error("create_signal returned no signal_id");
+  const signalId = verifiedToolId(signalResult, "signal_id", SIGNAL_FUNC);
+  // Do not interpret a workflow job ID as a datastore record or accept missing persistence.
+  const signalRecord = await client.records.get("signals", signalId);
+  if (!signalRecord || signalRecord.id !== signalId) throw new Error("Signal persistence could not be verified");
+  if (signalRecord.workspaceId && !inWorkspace(signalRecord, workspaceId)) {
+    throw new Error("Returned signal belongs to a different workspace");
   }
-
-  /* 2. Verify the signal record actually exists before PATCHing */
-  let signalRecord = null;
-  try {
-    signalRecord = await client.records.get("signals", signalId);
-  } catch (err) {
-    console.warn("GET signals/" + signalId + " FAILED:", err.message);
-    console.warn("The returned signal_id is NOT a valid datastore record. Returning ID without PATCH.");
-    return signalId;
+  // Older create_signal versions omit workspace fields. Confirm exact evidence
+  // before filling missing metadata on a newly returned record.
+  const storedIds = signalRecord.example_ticket_ids;
+  if (!Array.isArray(storedIds) || storedIds.length !== cluster.ticket_ids.length ||
+      new Set(storedIds).size !== cluster.ticket_ids.length ||
+      !cluster.ticket_ids.every(id => storedIds.includes(id))) {
+    throw new Error("Returned signal evidence does not match requested cluster");
   }
 
   /* 3. Check which PATCH fields are already written by create_signal */
@@ -702,12 +734,23 @@ async function createSignalFromCluster(cluster, workspaceId, workspaceName) {
     log("PATCH succeeded");
   }
 
+  const persisted = await client.records.get("signals", signalId);
+  if (persisted?.id !== signalId || !inWorkspace(persisted, workspaceId)) {
+    throw new Error("Signal workspace persistence could not be verified");
+  }
   return signalId;
 }
 
 /* ── Link ticket to existing signal ─────────────────────────────── */
-async function attachTicketToSignal(signal, cluster, ticketId) {
+async function attachTicketToSignal(signal, cluster, ticketId, workspaceId) {
+  if (!inWorkspace(signal, workspaceId)) throw new Error("Signal workspace could not be verified");
   const existingIds = signal.example_ticket_ids || signal.linked_ticket_ids || signal.ticket_ids || [];
+  // Legacy signals may already contain cross-workspace evidence. Do not expand
+  // them or escalate automatically until someone reviews the inconsistent data.
+  for (const id of existingIds) {
+    const evidence = await client.records.get("tickets", id);
+    if (!inWorkspace(evidence, workspaceId)) throw new Error("Existing signal contains out-of-workspace evidence");
+  }
   const allClusterIds = [ticketId, ...cluster.ticket_ids];
   const allAlreadyPresent = allClusterIds.every((id) => existingIds.includes(id));
   if (allAlreadyPresent) {
@@ -735,6 +778,10 @@ async function attachTicketToSignal(signal, cluster, ticketId) {
 
 /* ── Escalate to incident (create or update — link_incident handles dedup) ─── */
 async function escalateToIncident(cluster, signalForEscalation, workspaceId, workspaceName) {
+  const persistedSignal = await client.records.get("signals", signalForEscalation.id);
+  if (persistedSignal?.id !== signalForEscalation.id || !inWorkspace(persistedSignal, workspaceId)) {
+    throw new Error("Refusing to escalate a missing or out-of-workspace signal");
+  }
   log("Escalating to incident, risk score:", cluster.risk_score);
 
   const title = `Auto-escalated: ${cluster.name}`;
@@ -757,13 +804,12 @@ async function escalateToIncident(cluster, signalForEscalation, workspaceId, wor
 
   const result = await client.functions.run(INCIDENT_FUNC, { input: incidentInput });
 
-  const incId = result.output_data?.incident_id || result.incident_id || result.id;
-  log("[escalateToIncident] Result — incId:", incId, "output_data:", JSON.stringify(result.output_data).slice(0, 200));
-  if (!incId) {
-    warn("link_incident raw result has no incident_id — keys:", Object.keys(result),
-      "output_data:", result.output_data ? JSON.stringify(result.output_data).slice(0, 300) : "undefined",
-      "incident_id field:", result.incident_id, "id field:", result.id);
-  } else {
+  const incId = verifiedToolId(result, "incident_id", INCIDENT_FUNC);
+  const incident = await client.records.get("incidents", incId);
+  if (incident?.id !== incId || !inWorkspace(incident, workspaceId) || incident.signal_id !== signalForEscalation.id) {
+    throw new Error("Incident persistence or workspace could not be verified");
+  }
+  {
     try {
       await client.records.update("signals", signalForEscalation.id, { incident_id: incId, workflowStage: "incident_created", status: "approved" });
       log("[escalateToIncident] Signal updated with incident_id:", incId);
@@ -847,6 +893,7 @@ async function postIncidentActions(cluster, signalId, incidentId, workspaceId, w
 
 /* ── Main: run detection for a single ticket ────────────────────── */
 export async function runDetection(ticketId, workspaceId, workspaceName) {
+  workspaceId = workspaceId || "signaldesk";
   clearPipelineEvents();
   const results = { signal_created: false, ticket_linked: false, incident_created: false, signal_id: null, incident_id: null, cluster: null, logs: [], pipeline: [] };
 
@@ -876,6 +923,18 @@ export async function runDetection(ticketId, workspaceId, workspaceName) {
     let triggerTicket;
     try {
       triggerTicket = await client.records.get("tickets", ticketId);
+      if (!inWorkspace(triggerTicket, workspaceId)) {
+        track("workspace_rejected", { ticketId, workspaceId, reason: "trigger missing or mismatched workspace" });
+        results.logs.push("Trigger workspace could not be verified");
+        results.pipeline = getPipelineEvents();
+        return results;
+      }
+      if (explicitlyDeniesFault(triggerTicket)) {
+        track("evidence_excluded", { ticketId, reason: "explicit_fault_denial" });
+        results.logs.push("Trigger is not corroborating fault evidence");
+        results.pipeline = getPipelineEvents();
+        return results;
+      }
       log("Loaded trigger ticket:", triggerTicket.title);
       track("load_ticket", { success: true, ticketId, title: triggerTicket.title, category: triggerTicket.category, priority: triggerTicket.priority });
       results.logs.push("Loaded trigger ticket");
@@ -892,16 +951,14 @@ export async function runDetection(ticketId, workspaceId, workspaceName) {
     console.log("Ticket title:", triggerTicket.title);
 
     /* 2. Load recent tickets from same workspace */
-    const filters = workspaceId && workspaceId !== "signaldesk"
-      ? [{ field: "workspaceId", op: "eq", value: workspaceId }]
-      : undefined;
+    const filters = workspaceFilters(workspaceId);
 
     const res = await client.records.list("tickets", {
       limit: 200,
       sort: [{ field: "created_at", direction: "desc" }],
       filters,
     });
-    const allTickets = res.items || res.records || res.data || [];
+    const allTickets = recordItems(res).filter(t => inWorkspace(t, workspaceId));
     log("Loaded", allTickets.length, "recent tickets");
     track("load_candidates", { success: true, totalAvailable: allTickets.length });
     results.logs.push(`Found ${allTickets.length} recent tickets`);
@@ -917,6 +974,10 @@ export async function runDetection(ticketId, workspaceId, workspaceName) {
     }
     for (const t of allTickets) {
       if (t.id === ticketId) continue;
+      if (explicitlyDeniesFault(t)) {
+        track("evidence_excluded", { ticketId: t.id, reason: "explicit_fault_denial" });
+        continue;
+      }
       if (groupingId) {
         const tGroup = t.outage_id || t.grouping_id || t.simulation_id || t.demo_run_id || null;
         if (tGroup !== groupingId) continue;
@@ -1024,7 +1085,7 @@ export async function runDetection(ticketId, workspaceId, workspaceName) {
     });
 
     /* 6. Find matching cluster */
-    const matchCluster = clusters.find((c) => c.some((t) => t.id === ticketId));
+    let matchCluster = clusters.find((c) => c.some((t) => t.id === ticketId));
 
     if (!matchCluster) {
       warn("No cluster found for ticket");
@@ -1065,7 +1126,15 @@ export async function runDetection(ticketId, workspaceId, workspaceName) {
     if (filteredCluster.length < matchCluster.length) {
       log(`Filtered ${matchCluster.length - filteredCluster.length} low-similarity chained tickets`);
     }
-    const avgSim = averageSimilarity(filteredCluster, anchorIdx >= 0 ? Math.min(anchorIdx, filteredCluster.length - 1) : undefined);
+    // Recheck minimum support after pruning and use only the accepted evidence.
+    matchCluster = filteredCluster;
+    if (matchCluster.length < thresholds.minTickets) {
+      track("cluster_too_small", { size: matchCluster.length, minRequired: thresholds.minTickets, afterPruning: true });
+      results.logs.push("Insufficient corroborating tickets after pruning");
+      results.pipeline = getPipelineEvents();
+      return results;
+    }
+    const avgSim = averageSimilarity(matchCluster, matchCluster.findIndex(t => t.id === ticketId));
     log("Average similarity:", (avgSim * 100).toFixed(1), "%");
 
     track("similarity_check", { avgSimilarity: Math.round(avgSim * 10000) / 10000, minSimilarity: thresholds.minSimilarity, passed: avgSim >= thresholds.minSimilarity });
@@ -1087,7 +1156,7 @@ export async function runDetection(ticketId, workspaceId, workspaceName) {
 
     /* 7b. Historical root cause check — boost risk by matching existing signals/incidents */
     try {
-      const { signals: existingSignals, incidents: existingIncidents } = await loadExistingSignalsAndIncidents();
+      const { signals: existingSignals, incidents: existingIncidents } = await loadExistingSignalsAndIncidents(workspaceId);
       track("historical_check_start", { existingSignalCount: existingSignals.length, existingIncidentCount: existingIncidents.length });
       const historicalBoost = checkHistoricalRootCause(triggerTicket, existingSignals, existingIncidents);
       if (historicalBoost > 0) {
@@ -1113,7 +1182,7 @@ export async function runDetection(ticketId, workspaceId, workspaceName) {
     track("existing_signal_search", { signalFound: !!existingSignal, existingSignalId: existingSignal?.id, searchedTicketIds: matchCluster.map(t => t.id).filter(id => id !== ticketId) });
 
     if (existingSignal) {
-      results.ticket_linked = await attachTicketToSignal(existingSignal, cluster, ticketId);
+      results.ticket_linked = await attachTicketToSignal(existingSignal, cluster, ticketId, workspaceId);
       results.cluster = { ...cluster, id: existingSignal.id };
       results.signal_id = existingSignal.id;
       track("ticket_linked", { signalId: existingSignal.id, ticketId, linked: results.ticket_linked });
@@ -1130,8 +1199,8 @@ export async function runDetection(ticketId, workspaceId, workspaceName) {
         /* STEP 8 — query signals before */
         let signalsBefore = [];
         try {
-          const sb = await client.records.list("signals", { limit: 200 });
-          signalsBefore = sb.items || sb.records || sb.data || [];
+          const sb = await client.records.list("signals", { limit: 200, filters: workspaceFilters(workspaceId) });
+          signalsBefore = recordItems(sb).filter(s => inWorkspace(s, workspaceId));
         } catch (e) { console.warn("signals before query failed:", e.message); }
         console.log("Signals before create:", signalsBefore.length);
 
@@ -1154,8 +1223,9 @@ export async function runDetection(ticketId, workspaceId, workspaceName) {
           const sa = await client.records.list("signals", {
             sort: [{ field: "created_at", direction: "desc" }],
             limit: 5,
+            filters: workspaceFilters(workspaceId),
           });
-          newestSignals = sa.items || sa.records || sa.data || [];
+          newestSignals = recordItems(sa).filter(s => inWorkspace(s, workspaceId));
         } catch (e) { console.warn("signals query failed:", e.message); }
         const newestIds = newestSignals.map(s => s.id);
         console.log("newest signal IDs:", JSON.stringify(newestIds));
@@ -1200,7 +1270,12 @@ export async function runDetection(ticketId, workspaceId, workspaceName) {
       const escThreshold = thresholds.escalationThreshold / 10;
       track("escalation_check", { riskScore: cluster.risk_score, threshold: escThreshold, autoCreateIncident: config.autoCreateIncident });
       log("Incident escalation check: risk", cluster.risk_score, ">= threshold", escThreshold, "?");
-      if (cluster.risk_score >= escThreshold) {
+      if (cluster.risk_score >= escThreshold && incidentAuto.requireApproval) {
+        // Risk is not authorization. Leave the signal pending for the existing
+        // manager approval flow; do not call incident or notification tools here.
+        track("escalation_pending_approval", { signalId: results.signal_id, riskScore: cluster.risk_score, workspaceId });
+        results.logs.push("Incident escalation awaits manager approval");
+      } else if (cluster.risk_score >= escThreshold) {
         const signalForEscalation = existingSignal || results.cluster;
         if (signalForEscalation?.id) {
           try {
@@ -1260,19 +1335,18 @@ export async function runDetection(ticketId, workspaceId, workspaceName) {
 
 /* ── Run detection for all tickets in a workspace ───────────────── */
 export async function runDetectionForWorkspace(workspaceId) {
+  workspaceId = workspaceId || "signaldesk";
   log("Running detection for all tickets in workspace:", workspaceId);
 
   const wsName = workspaceId === "signaldesk" ? "SignalDesk" : workspaceId;
-  const filters = workspaceId && workspaceId !== "signaldesk"
-    ? [{ field: "workspaceId", op: "eq", value: workspaceId }]
-    : undefined;
+  const filters = workspaceFilters(workspaceId);
 
   const res = await client.records.list("tickets", {
     limit: 200,
     sort: [{ field: "created_at", direction: "desc" }],
     filters,
   });
-  const tickets = res.items || res.records || res.data || [];
+  const tickets = recordItems(res).filter(t => inWorkspace(t, workspaceId));
   log("Found", tickets.length, "tickets to analyze");
 
   const thresholds = getThresholds(workspaceId);

@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/fix-tdz.mjs",
+    "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:eval": "node eval/SignalDesk_Eval.mjs . --strict",
+    "demo:sandbox": "node sandbox/server.mjs",
+    "test:sandbox": "node --test sandbox/server.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.9",

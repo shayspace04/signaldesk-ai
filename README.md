@@ -14,6 +14,64 @@ Built with **Lemma SDK • React • Vite • Gmail • Linear • AI Workflows*
 
 ---
 
+## Quick start — runnable agent evaluation
+
+SignalDesk's detection workflow uses lexical and synonym-aware similarity, graph clustering, risk scoring and tool calls to the Lemma datastore. It is not a trained LLM or embedding classifier in the reviewed detector.
+
+### Run the interactive reviewer sandbox — no Lemma account
+
+Requirements: **Node.js 24+** (no dependency install, API key or cloud account). From the repository root:
+
+```bash
+# If reviewing the open evaluation branch:
+git clone --branch topmate-evaluation https://github.com/shayspace04/signaldesk-ai.git
+cd signaldesk-ai
+npm run demo:sandbox
+```
+
+Open **http://127.0.0.1:4174**. Choose a scenario or edit up to eight synthetic tickets, select an active workspace, optionally require approval or inject a tool failure, and run detection. Inspect actual pairwise similarity scores, accepted evidence, risk/confidence heuristics, simulated tool requests, persisted mock records and the execution trace. Export the run as JSON. Stop the server using Ctrl+C.
+
+The first ticket is the trigger. Each run imports the same real detector and mock tools as the evaluation, in a fresh local process; no Lemma tokens, Gmail messages, Linear issues, external network or real customer data are used. This is an interactive reproduction of the detection and incident decision workflow, **not** a standalone replacement for the full hosted application. Never enter actual customer data. The server binds to localhost only.
+
+- Run the HTTP integration checks: `npm run test:sandbox`.
+- [Evaluation and failure analysis](eval/README.md).
+
+### Run the regression evaluation without accounts or API keys
+
+From the same clone, run:
+
+```bash
+npm run test:eval
+# Or save the full case-by-case JSON:
+node eval/SignalDesk_Eval.mjs . --strict > eval/local_results.json
+```
+
+The offline harness imports the actual detection engine, supplies synthetic tickets and mocks only external dependencies (datastore, tools, UI refresh and notifications). It requires **no npm install**, credentials or live services. It checks outcome flags, selected tool calls and evidence IDs; the strict command exits nonzero if a case fails.
+
+- [Evaluation and three worst failures](eval/README.md)
+- [Original six-case report](eval/baseline_original.md)
+- [Expanded baseline traces](eval/baseline_results.json)
+- [Revised traces](eval/revised_results.json)
+
+The revised local detector passed **21/21 targeted synthetic cases** (baseline: 6/21 on the same expanded suite; original six: 2/6 → 6/6). These are regression results, not production accuracy or a claim about cloud runtime behavior.
+
+### Run the frontend
+
+```bash
+npm ci
+npm run dev
+# Production bundle:
+npm run build
+```
+
+The UI requires access to a separately authorized Lemma pod. In local development, use your own sandbox credentials and configure `src/lib/lemmaClient.js` for that sandbox; do not use another workspace's IDs or token. Never commit your token or `.env.local`. The reviewer sandbox and offline evaluation above are the supported paths without cloud access.
+
+**Important:** The existing Enterprise Demo loader clears datastore tables and can invoke connectors. Do not launch it in a production or shared pod. The fixture files under `public/backup/` in the revised repo are synthetic; the offline evaluation never invokes the demo loader, Gmail, Slack or Linear.
+
+Existing hosted demo (may reflect a different revision): [SignalDesk dashboard](https://signaldesk.apps.lemma.work/dashboard).
+
+---
+
 ## Overview
 
 SignalDesk is an AI-powered Incident Intelligence Platform that bridges the gap between customer support and engineering teams.

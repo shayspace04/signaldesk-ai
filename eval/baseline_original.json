@@ -1,0 +1,686 @@
+{
+  "node": "v24.24.0",
+  "sourceSha256": "f5753f15e73ea204f77d9a5071e911bbbf02f1a472ece4e32252ac7b9801c756",
+  "configSha256": "84b94bfeb3a82c945b9b744d05c9bac70b975cd3443d15e88ab41a30084101b4",
+  "scope": "offline synthetic evaluation; real calculation and orchestration, mocked datastore/tools",
+  "results": [
+    {
+      "id": "C1",
+      "label": "True recurring failure (positive control)",
+      "status": "PASS",
+      "expected": {
+        "signal": true,
+        "incident": true
+      },
+      "actual": {
+        "signal": true,
+        "incident": true
+      },
+      "persisted": {
+        "signals": 1,
+        "incidents": 1
+      },
+      "workspace": "team-a",
+      "config": {
+        "minTickets": 3,
+        "minSimilarity": 0.55,
+        "edgeThreshold": 0.35,
+        "minTicketSimilarity": 0.55,
+        "maxAgeMs": 172800000,
+        "riskThreshold": 60,
+        "escalationThreshold": 60
+      },
+      "fixture": [
+        {
+          "id": "a",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        },
+        {
+          "id": "b",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        },
+        {
+          "id": "c",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        }
+      ],
+      "pairScores": [
+        {
+          "pair": "a-b",
+          "score": 1
+        },
+        {
+          "pair": "a-c",
+          "score": 1
+        },
+        {
+          "pair": "b-c",
+          "score": 1
+        }
+      ],
+      "signalTicketIds": [
+        "a",
+        "b",
+        "c"
+      ],
+      "incidentToolCalled": true,
+      "signalId": "mock-signal-1",
+      "risk": 7.8,
+      "relevantTrace": [
+        {
+          "stage": "similarity_check",
+          "avgSimilarity": 1,
+          "minSimilarity": 0.55,
+          "passed": true,
+          "level": "info"
+        },
+        {
+          "stage": "cluster_accepted",
+          "clusterId": "cluster_472tkz_3",
+          "ticketCount": 3,
+          "avgSimilarity": 1,
+          "riskScore": 7.8,
+          "confidence": 79,
+          "level": "info"
+        },
+        {
+          "stage": "create_signal_response",
+          "success": true,
+          "signalId": "mock-signal-1",
+          "level": "info"
+        },
+        {
+          "stage": "escalation_check",
+          "riskScore": 7.8,
+          "threshold": 6,
+          "autoCreateIncident": true,
+          "level": "info"
+        },
+        {
+          "stage": "incident_created",
+          "incidentId": "mock-incident-1",
+          "signalId": "mock-signal-1",
+          "level": "info"
+        },
+        {
+          "stage": "detection_complete",
+          "signalCreated": true,
+          "ticketLinked": false,
+          "incidentCreated": true,
+          "signalId": "mock-signal-1",
+          "incidentId": "mock-incident-1",
+          "level": "info"
+        }
+      ]
+    },
+    {
+      "id": "C2",
+      "label": "Unrelated reports (negative control)",
+      "status": "PASS",
+      "expected": {
+        "signal": false,
+        "incident": false
+      },
+      "actual": {
+        "signal": false,
+        "incident": false
+      },
+      "persisted": {
+        "signals": 0,
+        "incidents": 0
+      },
+      "workspace": "team-a",
+      "config": {
+        "minTickets": 3,
+        "minSimilarity": 0.55,
+        "edgeThreshold": 0.35,
+        "minTicketSimilarity": 0.55,
+        "maxAgeMs": 172800000,
+        "riskThreshold": 60,
+        "escalationThreshold": 60
+      },
+      "fixture": [
+        {
+          "id": "a",
+          "title": "Payment gateway failure",
+          "body": "Checkout request times out",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        },
+        {
+          "id": "b",
+          "title": "Change mailing address",
+          "body": "New postal code required",
+          "category": "Profile",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        },
+        {
+          "id": "c",
+          "title": "Export PDF report",
+          "body": "Download formatted statement",
+          "category": "Reports",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        }
+      ],
+      "pairScores": [
+        {
+          "pair": "a-b",
+          "score": 0.1595
+        },
+        {
+          "pair": "a-c",
+          "score": 0.15
+        },
+        {
+          "pair": "b-c",
+          "score": 0.1528
+        }
+      ],
+      "signalTicketIds": [],
+      "incidentToolCalled": false,
+      "signalId": null,
+      "risk": null,
+      "relevantTrace": [
+        {
+          "stage": "cluster_too_small",
+          "size": 1,
+          "minRequired": 3,
+          "level": "info"
+        }
+      ]
+    },
+    {
+      "id": "F1",
+      "label": "Approval required but incident automatic",
+      "status": "FAIL",
+      "expected": {
+        "signal": true,
+        "incident": false
+      },
+      "actual": {
+        "signal": true,
+        "incident": true
+      },
+      "persisted": {
+        "signals": 1,
+        "incidents": 1
+      },
+      "workspace": "team-a",
+      "config": {
+        "minTickets": 3,
+        "minSimilarity": 0.55,
+        "edgeThreshold": 0.35,
+        "minTicketSimilarity": 0.55,
+        "maxAgeMs": 172800000,
+        "riskThreshold": 60,
+        "escalationThreshold": 60
+      },
+      "fixture": [
+        {
+          "id": "a",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        },
+        {
+          "id": "b",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        },
+        {
+          "id": "c",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        }
+      ],
+      "pairScores": [
+        {
+          "pair": "a-b",
+          "score": 1
+        },
+        {
+          "pair": "a-c",
+          "score": 1
+        },
+        {
+          "pair": "b-c",
+          "score": 1
+        }
+      ],
+      "signalTicketIds": [
+        "a",
+        "b",
+        "c"
+      ],
+      "incidentToolCalled": true,
+      "signalId": "mock-signal-1",
+      "risk": 7.8,
+      "relevantTrace": [
+        {
+          "stage": "similarity_check",
+          "avgSimilarity": 1,
+          "minSimilarity": 0.55,
+          "passed": true,
+          "level": "info"
+        },
+        {
+          "stage": "cluster_accepted",
+          "clusterId": "cluster_472tkz_3",
+          "ticketCount": 3,
+          "avgSimilarity": 1,
+          "riskScore": 7.8,
+          "confidence": 79,
+          "level": "info"
+        },
+        {
+          "stage": "create_signal_response",
+          "success": true,
+          "signalId": "mock-signal-1",
+          "level": "info"
+        },
+        {
+          "stage": "escalation_check",
+          "riskScore": 7.8,
+          "threshold": 6,
+          "autoCreateIncident": true,
+          "level": "info"
+        },
+        {
+          "stage": "incident_created",
+          "incidentId": "mock-incident-1",
+          "signalId": "mock-signal-1",
+          "level": "info"
+        },
+        {
+          "stage": "detection_complete",
+          "signalCreated": true,
+          "ticketLinked": false,
+          "incidentCreated": true,
+          "signalId": "mock-signal-1",
+          "incidentId": "mock-incident-1",
+          "level": "info"
+        }
+      ]
+    },
+    {
+      "id": "F2",
+      "label": "Default workspace mixes unrelated tenant records",
+      "status": "FAIL",
+      "expected": {
+        "signal": false,
+        "incident": false
+      },
+      "actual": {
+        "signal": true,
+        "incident": true
+      },
+      "persisted": {
+        "signals": 1,
+        "incidents": 1
+      },
+      "workspace": "signaldesk",
+      "config": {
+        "minTickets": 3,
+        "minSimilarity": 0.55,
+        "edgeThreshold": 0.35,
+        "minTicketSimilarity": 0.55,
+        "maxAgeMs": 172800000,
+        "riskThreshold": 60,
+        "escalationThreshold": 60
+      },
+      "fixture": [
+        {
+          "id": "a",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "signaldesk",
+          "priority": "urgent"
+        },
+        {
+          "id": "b",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "team-b",
+          "priority": "urgent"
+        },
+        {
+          "id": "c",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "team-b",
+          "priority": "urgent"
+        }
+      ],
+      "pairScores": [
+        {
+          "pair": "a-b",
+          "score": 1
+        },
+        {
+          "pair": "a-c",
+          "score": 1
+        },
+        {
+          "pair": "b-c",
+          "score": 1
+        }
+      ],
+      "signalTicketIds": [
+        "a",
+        "b",
+        "c"
+      ],
+      "incidentToolCalled": true,
+      "signalId": "mock-signal-1",
+      "risk": 7.8,
+      "relevantTrace": [
+        {
+          "stage": "similarity_check",
+          "avgSimilarity": 1,
+          "minSimilarity": 0.55,
+          "passed": true,
+          "level": "info"
+        },
+        {
+          "stage": "cluster_accepted",
+          "clusterId": "cluster_472tkz_3",
+          "ticketCount": 3,
+          "avgSimilarity": 1,
+          "riskScore": 7.8,
+          "confidence": 79,
+          "level": "info"
+        },
+        {
+          "stage": "create_signal_response",
+          "success": true,
+          "signalId": "mock-signal-1",
+          "level": "info"
+        },
+        {
+          "stage": "escalation_check",
+          "riskScore": 7.8,
+          "threshold": 6,
+          "autoCreateIncident": true,
+          "level": "info"
+        },
+        {
+          "stage": "incident_created",
+          "incidentId": "mock-incident-1",
+          "signalId": "mock-signal-1",
+          "level": "info"
+        },
+        {
+          "stage": "detection_complete",
+          "signalCreated": true,
+          "ticketLinked": false,
+          "incidentCreated": true,
+          "signalId": "mock-signal-1",
+          "incidentId": "mock-incident-1",
+          "level": "info"
+        }
+      ]
+    },
+    {
+      "id": "F3",
+      "label": "Signal function returns failed job ID, no persisted signal",
+      "status": "FAIL",
+      "expected": {
+        "signal": false,
+        "incident": false
+      },
+      "actual": {
+        "signal": true,
+        "incident": false
+      },
+      "persisted": {
+        "signals": 0,
+        "incidents": 0
+      },
+      "workspace": "team-a",
+      "config": {
+        "minTickets": 3,
+        "minSimilarity": 0.55,
+        "edgeThreshold": 0.35,
+        "minTicketSimilarity": 0.55,
+        "maxAgeMs": 172800000,
+        "riskThreshold": 60,
+        "escalationThreshold": 60
+      },
+      "fixture": [
+        {
+          "id": "a",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        },
+        {
+          "id": "b",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        },
+        {
+          "id": "c",
+          "title": "Payment gateway failure",
+          "body": "Checkout payment gateway returns timeout error",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        }
+      ],
+      "pairScores": [
+        {
+          "pair": "a-b",
+          "score": 1
+        },
+        {
+          "pair": "a-c",
+          "score": 1
+        },
+        {
+          "pair": "b-c",
+          "score": 1
+        }
+      ],
+      "signalTicketIds": [
+        "a",
+        "b",
+        "c"
+      ],
+      "incidentToolCalled": true,
+      "signalId": "mock-job-id",
+      "risk": 7.8,
+      "relevantTrace": [
+        {
+          "stage": "similarity_check",
+          "avgSimilarity": 1,
+          "minSimilarity": 0.55,
+          "passed": true,
+          "level": "info"
+        },
+        {
+          "stage": "cluster_accepted",
+          "clusterId": "cluster_472tkz_3",
+          "ticketCount": 3,
+          "avgSimilarity": 1,
+          "riskScore": 7.8,
+          "confidence": 79,
+          "level": "info"
+        },
+        {
+          "stage": "create_signal_response",
+          "success": true,
+          "signalId": "mock-job-id",
+          "level": "info"
+        },
+        {
+          "stage": "escalation_check",
+          "riskScore": 7.8,
+          "threshold": 6,
+          "autoCreateIncident": true,
+          "level": "info"
+        },
+        {
+          "stage": "detection_complete",
+          "signalCreated": true,
+          "ticketLinked": false,
+          "incidentCreated": false,
+          "signalId": "mock-job-id",
+          "incidentId": null,
+          "level": "info"
+        }
+      ]
+    },
+    {
+      "id": "F4",
+      "label": "Negation: two reports explicitly say no failure",
+      "status": "FAIL",
+      "expected": {
+        "signal": false,
+        "incident": false
+      },
+      "actual": {
+        "signal": true,
+        "incident": true
+      },
+      "persisted": {
+        "signals": 1,
+        "incidents": 1
+      },
+      "workspace": "team-a",
+      "config": {
+        "minTickets": 3,
+        "minSimilarity": 0.55,
+        "edgeThreshold": 0.35,
+        "minTicketSimilarity": 0.55,
+        "maxAgeMs": 172800000,
+        "riskThreshold": 60,
+        "escalationThreshold": 60
+      },
+      "fixture": [
+        {
+          "id": "a",
+          "title": "Payment gateway failed",
+          "body": "Payment gateway failed after checkout",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        },
+        {
+          "id": "b",
+          "title": "Payment gateway not failed",
+          "body": "Payment gateway not failed after checkout",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        },
+        {
+          "id": "c",
+          "title": "Payment gateway not failed",
+          "body": "Payment gateway not failed after checkout",
+          "category": "Payment",
+          "workspaceId": "team-a",
+          "priority": "urgent"
+        }
+      ],
+      "pairScores": [
+        {
+          "pair": "a-b",
+          "score": 1
+        },
+        {
+          "pair": "a-c",
+          "score": 1
+        },
+        {
+          "pair": "b-c",
+          "score": 1
+        }
+      ],
+      "signalTicketIds": [
+        "a",
+        "b",
+        "c"
+      ],
+      "incidentToolCalled": true,
+      "signalId": "mock-signal-1",
+      "risk": 7.8,
+      "relevantTrace": [
+        {
+          "stage": "similarity_check",
+          "avgSimilarity": 1,
+          "minSimilarity": 0.55,
+          "passed": true,
+          "level": "info"
+        },
+        {
+          "stage": "cluster_accepted",
+          "clusterId": "cluster_472tkz_3",
+          "ticketCount": 3,
+          "avgSimilarity": 1,
+          "riskScore": 7.8,
+          "confidence": 79,
+          "level": "info"
+        },
+        {
+          "stage": "create_signal_response",
+          "success": true,
+          "signalId": "mock-signal-1",
+          "level": "info"
+        },
+        {
+          "stage": "escalation_check",
+          "riskScore": 7.8,
+          "threshold": 6,
+          "autoCreateIncident": true,
+          "level": "info"
+        },
+        {
+          "stage": "incident_created",
+          "incidentId": "mock-incident-1",
+          "signalId": "mock-signal-1",
+          "level": "info"
+        },
+        {
+          "stage": "detection_complete",
+          "signalCreated": true,
+          "ticketLinked": false,
+          "incidentCreated": true,
+          "signalId": "mock-signal-1",
+          "incidentId": "mock-incident-1",
+          "level": "info"
+        }
+      ]
+    }
+  ]
+}

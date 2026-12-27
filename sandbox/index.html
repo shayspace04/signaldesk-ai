@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SignalDesk — Reviewer sandbox</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>SignalDesk <span class="brand-sub">/ Reviewer sandbox</span></span></div>
+  <div class="safe"><span class="dot"></span> Local · Synthetic only</div>
+</header>
+<main>
+  <section class="intro">
+    <div><p class="eyebrow">DETECTION WORKBENCH</p><h1>From support tickets<br>to engineering incidents.</h1><p>Run the real SignalDesk detector against editable synthetic evidence. Inspect the decision, mock tool calls and guardrails without connecting to Lemma.</p></div>
+    <div class="intro-meta"><span>Engine</span><strong>Similarity &amp; graph clustering</strong><span>Integrations</span><strong>Simulated · no external calls</strong></div>
+  </section>
+  <div class="workbench">
+    <section class="panel inputs" aria-labelledby="inputs-title">
+      <div class="section-head"><div><p class="section-kicker">INPUT</p><h2 id="inputs-title">Scenario &amp; evidence</h2></div><button class="secondary" id="load-preset" type="button">Reset scenario</button></div>
+      <div class="scenario">
+        <label for="preset">Scenario</label>
+        <select id="preset">
+          <option value="outage">Recurring payment failure</option>
+          <option value="unrelated">Unrelated reports</option>
+          <option value="approval">High-risk incident requires approval</option>
+          <option value="workspace">Cross-workspace evidence rejected</option>
+          <option value="denial">Explicit fault denial</option>
+          <option value="failedSignal">Signal tool returns a failed job</option>
+          <option value="phantomIncident">Incident tool returns a phantom record</option>
+        </select>
+        <p id="scenario-help" class="muted"></p>
+      </div>
+      <div class="settings">
+        <div class="control-field"><label for="workspace">Active workspace</label><select id="workspace"><option value="team-a">Team A</option><option value="team-b">Team B</option><option value="signaldesk">SignalDesk (default)</option></select></div>
+        <div class="control-field"><label for="fault">Simulated tool response</label><select id="fault"><option value="none">Normal response</option><option value="failedSignal">Failed signal tool</option><option value="phantomSignal">Missing signal record</option><option value="wrongWorkspaceSignal">Wrong-workspace signal record</option><option value="failedIncident">Failed incident tool</option><option value="phantomIncident">Missing incident record</option></select></div>
+        <label class="check"><input type="checkbox" id="approval"> Require manager approval</label>
+        <label class="check"><input type="checkbox" id="ignore"> Simulate datastore ignoring workspace filters</label>
+      </div>
+      <div class="tickets-head"><h3>Support tickets <span id="ticket-count"></span></h3><button class="secondary" id="add-ticket" type="button">+ Add ticket</button></div>
+      <div id="tickets" class="tickets"></div>
+      <div class="runbar"><p class="muted">First ticket is the detection trigger. Each run starts with an empty simulated datastore.</p><button class="primary" id="run" type="button">Run detection <span aria-hidden="true">→</span></button></div>
+      <p class="error" id="error" role="alert" hidden></p>
+    </section>
+    <section class="panel results" aria-labelledby="results-title">
+      <div class="section-head"><div><p class="section-kicker">OUTPUT</p><h2 id="results-title">Detection results</h2></div><button class="secondary" id="export" type="button" disabled>Export JSON</button></div>
+      <div aria-live="polite" id="run-status" class="run-status">Ready to run</div>
+      <div id="empty" class="empty"><span class="empty-mark" aria-hidden="true">⌁</span><h3>Inspect the decision.</h3><p>Choose a scenario or edit the tickets, then run detection to see live calculations and the resulting mocked records.</p></div>
+      <div id="result-content" hidden>
+        <div class="stats">
+          <div class="stat"><span>Signal</span><strong id="signal-stat">—</strong></div>
+          <div class="stat"><span>Incident</span><strong id="incident-stat">—</strong></div>
+          <div class="stat"><span>Risk</span><strong id="risk-stat">—</strong></div>
+          <div class="stat"><span>Confidence</span><strong id="confidence-stat">—</strong></div>
+        </div>
+        <div class="decision"><div class="decision-title"><span class="indicator"></span><h3 id="decision-title"></h3></div><p id="decision-summary"></p><p id="evidence" class="evidence"></p></div>
+        <section class="result-section"><h3>Evidence similarity <span class="subtle">all input pairs, not necessarily accepted</span></h3><div id="pairs" class="pairs"></div></section>
+        <section class="result-section"><h3>Simulated tool calls</h3><div id="tools" class="tools"></div></section>
+        <section class="result-section"><div class="section-head small"><h3>Execution trace</h3><button class="secondary" id="toggle-trace" type="button" aria-pressed="false">Show all events</button></div><ol class="trace" id="trace"></ol></section>
+        <details class="raw"><summary>Mock datastore and run metadata</summary><pre id="raw"></pre></details>
+      </div>
+    </section>
+  </div>
+  <footer>Reviewer-only sandbox. The detector is real; tool responses, notification events and records are simulated. Risk/confidence scores are heuristics, not calibrated probabilities. Never enter real customer data.</footer>
+</main>
+<template id="ticket-template">
+  <article class="ticket">
+    <div class="ticket-top"><div><strong class="ticket-label"></strong><span class="trigger"></span></div><button class="remove" type="button" title="Remove ticket" aria-label="Remove ticket">×</button></div>
+    <label>Title<input class="ticket-title" maxlength="120" required></label>
+    <label>Description<textarea class="ticket-body" rows="2" maxlength="600" required></textarea></label>
+    <div class="ticket-grid">
+      <label>Category<input class="ticket-category" maxlength="40" required></label>
+      <label>Workspace<select class="ticket-workspace"><option value="team-a">Team A</option><option value="team-b">Team B</option><option value="signaldesk">SignalDesk</option></select></label>
+      <label>Priority<select class="ticket-priority"><option value="urgent">Urgent</option><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></select></label>
+    </div>
+  </article>
+</template>
+</body>
+</html>

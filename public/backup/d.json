@@ -1,6 +1,6 @@
 {
   "items": [],
-  "limit": 10000,
+  "limit": 0,
   "next_page_token": null,
   "total": 0
 }
