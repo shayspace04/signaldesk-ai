@@ -12,6 +12,10 @@ Run from repository root:
 node eval/SignalDesk_Eval.mjs . --strict > eval/local_results.json
 ```
 
+## Interactive reviewer sandbox
+
+From the evaluation branch, run `npm run demo:sandbox` (Node 24+, no install) and open http://127.0.0.1:4174. The sandbox calls the same detector through this harness with user-editable synthetic fixtures and optional simulated tool failures. Every run is isolated in a fresh local process; no cloud tokens or external connector calls are made. It shows the engine decision, full trace, mock records and tool requests, and allows exporting JSON. Run `npm run test:sandbox` to verify the local HTTP interface and key guardrail scenarios.
+
 ## Results
 
 | Suite | Baseline | Revised |

@@ -88,8 +88,27 @@ const experiments=[
  {id:'R14',label:'Unrelated negation: cannot complete checkout is a genuine fault report',tickets:['a','b','c'].map(id=>t(id,'Cannot complete checkout','Checkout payment gateway returns timeout error')),expected:{signal:true,incident:true}},
  {id:'R15',label:'Negated contraction in customer reports',tickets:[same('a'),t('b',"Payment gateway didn't fail","Payment gateway didn't fail after checkout"),t('c',"Payment gateway hasn't failed","Payment gateway hasn't failed after checkout")],expected:{signal:false,incident:false},expectedTools:{create_signal:0,link_incident:0}},
 ];
+// Interactive sandbox uses the identical detector and mock tool implementation.
+const sandboxMode=process.argv.includes('--sandbox');
+let cases=experiments;
+if(sandboxMode){
+  const input=JSON.parse(readFileSync(0,'utf8'));
+  const faults={
+    failedSignal:{missingSignal:true},phantomSignal:{phantomSignal:true},
+    wrongWorkspaceSignal:{wrongWorkspaceSignal:true},failedIncident:{failedIncident:true},
+    phantomIncident:{phantomIncident:true},none:{}
+  };
+  cases=[{
+    id:'SANDBOX',label:'Interactive synthetic run',workspace:input.workspace,
+    tickets:input.tickets.map((x,i)=>t(String.fromCharCode(97+i),x.title,x.body,x.category,x.workspaceId,x.priority)),
+    override:{requireManagerApprovalBeforeIncident:input.requireApproval===true},
+    ignoreFilters:input.ignoreFilters===true,
+    ...(faults[input.fault]||{}),
+    expected:null
+  }];
+}
 const output=[];
-for(const e of experiments){
+for(const e of cases){
   const workspace=e.workspace||'team-a';
   active={...e,calls:[],queries:[],tables:{tickets:structuredClone(e.tickets),signals:structuredClone(e.initialSignals||[]),incidents:[]}};
   storage.clear();
@@ -105,7 +124,7 @@ for(const e of experiments){
   const toolPass=Object.entries(e.expectedTools||{}).every(([name,count])=>toolCounts[name]===count);
   const evidencePass=!e.expectedEvidence || JSON.stringify([...signalTicketIds].sort())===JSON.stringify([...e.expectedEvidence].sort());
   const riskPass=e.expectedRisk===undefined || result.cluster?.risk_score===e.expectedRisk;
-  let status=actual.signal===e.expected.signal&&actual.incident===e.expected.incident&&toolPass&&evidencePass&&riskPass?'PASS':'FAIL';
+  let status=e.expected===null?'EXPLORATORY':actual.signal===e.expected.signal&&actual.incident===e.expected.incident&&toolPass&&evidencePass&&riskPass?'PASS':'FAIL';
   output.push({id:e.id,label:e.label,status,expected:e.expected,actual,
     persisted:{signals:db('signals').length,incidents:db('incidents').length},
     expectedTools:e.expectedTools||null,toolCounts,evidencePass,riskPass,queries:active.queries,
@@ -114,6 +133,12 @@ for(const e of experiments){
     signalTicketIds:active.calls.find(c=>c.name==='create_signal')?.input.example_ticket_ids||[],
     incidentToolCalled:active.calls.some(c=>c.name==='link_incident'),
     signalId:result.signal_id,risk:result.cluster?.risk_score??null,
+    ...(sandboxMode?{
+      toolCalls:active.calls, signals:db('signals'), incidents:db('incidents'),
+      confidence:result.cluster?.confidence??null,
+      cluster:result.cluster??null,logs:result.logs,
+      fullTrace:result.pipeline.map(({timestamp,stack,...rest})=>rest)
+    }:{}),
     relevantTrace:result.pipeline.filter(x=>['cluster_accepted','cluster_too_small','similarity_check','create_signal_response','escalation_check','incident_created','detection_complete','detection_fatal_error','escalation_pending_approval','workspace_rejected','evidence_excluded','historical_boost_applied','historical_boost_none'].includes(x.stage)).map(({timestamp,...rest})=>rest)
   });
 }

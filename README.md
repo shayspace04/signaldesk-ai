@@ -18,13 +18,29 @@ Built with **Lemma SDK • React • Vite • Gmail • Linear • AI Workflows*
 
 SignalDesk's detection workflow uses lexical and synonym-aware similarity, graph clustering, risk scoring and tool calls to the Lemma datastore. It is not a trained LLM or embedding classifier in the reviewed detector.
 
-### Run without accounts or API keys
+### Run the interactive reviewer sandbox — no Lemma account
 
-Requirements: **Node.js 24+**. Clone this repository and run:
+Requirements: **Node.js 24+** (no dependency install, API key or cloud account). From the repository root:
 
 ```bash
-git clone https://github.com/shayspace04/signaldesk-ai.git
+# If reviewing the open evaluation branch:
+git clone --branch topmate-evaluation https://github.com/shayspace04/signaldesk-ai.git
 cd signaldesk-ai
+npm run demo:sandbox
+```
+
+Open **http://127.0.0.1:4174**. Choose a scenario or edit up to eight synthetic tickets, select an active workspace, optionally require approval or inject a tool failure, and run detection. Inspect actual pairwise similarity scores, accepted evidence, risk/confidence heuristics, simulated tool requests, persisted mock records and the execution trace. Export the run as JSON. Stop the server using Ctrl+C.
+
+The first ticket is the trigger. Each run imports the same real detector and mock tools as the evaluation, in a fresh local process; no Lemma tokens, Gmail messages, Linear issues, external network or real customer data are used. This is an interactive reproduction of the detection and incident decision workflow, **not** a standalone replacement for the full hosted application. Never enter actual customer data. The server binds to localhost only.
+
+- Run the HTTP integration checks: `npm run test:sandbox`.
+- [Evaluation and failure analysis](eval/README.md).
+
+### Run the regression evaluation without accounts or API keys
+
+From the same clone, run:
+
+```bash
 npm run test:eval
 # Or save the full case-by-case JSON:
 node eval/SignalDesk_Eval.mjs . --strict > eval/local_results.json
@@ -48,7 +64,7 @@ npm run dev
 npm run build
 ```
 
-The UI requires access to a separately authorized Lemma pod. In local development, use your own sandbox credentials and configure `src/lib/lemmaClient.js` for that sandbox; do not use another workspace's IDs or token. Never commit your token or `.env.local`. The offline evaluation above is the supported reviewer path without cloud access.
+The UI requires access to a separately authorized Lemma pod. In local development, use your own sandbox credentials and configure `src/lib/lemmaClient.js` for that sandbox; do not use another workspace's IDs or token. Never commit your token or `.env.local`. The reviewer sandbox and offline evaluation above are the supported paths without cloud access.
 
 **Important:** The existing Enterprise Demo loader clears datastore tables and can invoke connectors. Do not launch it in a production or shared pod. The fixture files under `public/backup/` in the revised repo are synthetic; the offline evaluation never invokes the demo loader, Gmail, Slack or Linear.
 
