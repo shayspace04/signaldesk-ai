@@ -35,3 +35,8 @@ signaldesk-demo/
 *.mjs
 diagnostics*
 functions/role_check.py
+
+# Evaluation harness is source, not a one-off script
+!eval/*.mjs
+# Never track raw datastore exports
+state-backup-*/
