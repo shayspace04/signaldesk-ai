@@ -10,6 +10,8 @@ Automatically detect emerging operational issues from customer support tickets u
 
 Built with **Lemma SDK • React • Vite • Gmail • Linear • AI Workflows**
 
+**[Live Demo](https://signaldesk.apps.lemma.work/dashboard)** · **[Video Walkthrough](https://drive.google.com/file/d/1_meIpgDwU3FPnYC9ubAD61cjfCoGzWKo/view?usp=sharing)**
+
 </div>
 
 ---
