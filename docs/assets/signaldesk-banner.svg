@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="360" viewBox="0 0 1440 360" role="img" aria-labelledby="title desc">
+  <title id="title">SignalDesk — AI incident intelligence</title>
+  <desc id="desc">The original green SignalDesk radio tower logo beside the product name, with a diagram showing support tickets grouped into a signal and converted into an engineering incident.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#141A1A"/>
+      <stop offset="58%" stop-color="#101616"/>
+      <stop offset="100%" stop-color="#0B2118"/>
+    </linearGradient>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4ADE80"/>
+      <stop offset="100%" stop-color="#15803D"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop offset="0%" stop-color="#22C55E" stop-opacity=".16"/>
+      <stop offset="100%" stop-color="#22C55E" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#B3C5BB" opacity=".12"/>
+    </pattern>
+    <clipPath id="banner-clip"><rect width="1440" height="360" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#banner-clip)">
+    <rect width="1440" height="360" fill="url(#background)"/>
+    <rect x="726" width="714" height="360" fill="url(#dot-grid)"/>
+    <ellipse cx="1130" cy="180" rx="320" ry="245" fill="url(#halo)"/>
+    <path d="M746 48V312" stroke="#344640" opacity=".65"/>
+    <path d="M0 1H1440" stroke="#4ADE80" opacity=".35" stroke-width="2"/>
+
+    <!-- Original SignalDesk logo from src/components/common/Logo.jsx -->
+    <g transform="translate(82 57) scale(2.65)">
+      <circle cx="20" cy="6" r="2.5" fill="url(#g)"/>
+      <rect x="18" y="8.5" width="4" height="18.5" rx="2" fill="url(#g)"/>
+      <path d="M12 27 L9 34 L11 36.5 L29 36.5 L31 34 L28 27 Z" fill="url(#g)" stroke="url(#g)" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M17 9 Q12 9 13 3" stroke="url(#g)" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+      <path d="M15 13 Q7 11 9 1" stroke="url(#g)" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+      <path d="M23 9 Q28 9 27 3" stroke="url(#g)" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+      <path d="M25 13 Q33 11 31 1" stroke="url(#g)" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+    </g>
+
+    <g font-family="Inter, 'DejaVu Sans', Arial, sans-serif">
+      <text x="208" y="136" font-size="74" font-weight="700" letter-spacing="-3" fill="#F6FAF7">Signal<tspan fill="#4ADE80">Desk</tspan></text>
+      <text x="84" y="209" font-size="27" font-weight="600" fill="#DCE9E1">AI-powered incident intelligence.</text>
+      <text x="84" y="250" font-size="23" fill="#A7B7AE">Turn recurring support issues into</text>
+      <text x="84" y="281" font-size="23" fill="#A7B7AE">actionable engineering incidents.</text>
+      <rect x="84" y="310" width="48" height="4" rx="2" fill="#4ADE80"/>
+    </g>
+
+    <!-- A conceptual workflow: tickets → signal → incident -->
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M962 112H1003Q1020 112 1035 130L1070 171 M962 180H1070 M962 248H1003Q1020 248 1035 230L1070 189" stroke="#4ADE80" stroke-width="2.2" opacity=".68"/>
+      <path d="M1148 180H1210" stroke="#4ADE80" stroke-width="2.4"/>
+      <path d="M1201 173L1210 180L1201 187" stroke="#4ADE80" stroke-width="2.4"/>
+    </g>
+
+    <g fill="#182823" stroke="#3C5147" stroke-width="1.4">
+      <rect x="810" y="88" width="152" height="48" rx="10"/>
+      <rect x="810" y="156" width="152" height="48" rx="10"/>
+      <rect x="810" y="224" width="152" height="48" rx="10"/>
+    </g>
+    <g fill="#79DEA1">
+      <rect x="826" y="102" width="17" height="20" rx="4" opacity=".35"/>
+      <rect x="826" y="170" width="17" height="20" rx="4" opacity=".35"/>
+      <rect x="826" y="238" width="17" height="20" rx="4" opacity=".35"/>
+    </g>
+    <g stroke="#A3B7AD" stroke-width="3" stroke-linecap="round">
+      <path d="M854 108H937M854 117H910"/>
+      <path d="M854 176H924M854 185H937"/>
+      <path d="M854 244H937M854 253H916"/>
+    </g>
+
+    <circle cx="1109" cy="180" r="51" fill="none" stroke="#4ADE80" stroke-width="1.4" stroke-dasharray="3 8" opacity=".50"/>
+    <circle cx="1109" cy="180" r="39" fill="#132F22" stroke="#4ADE80" stroke-width="2"/>
+    <circle cx="1109" cy="180" r="23" fill="#4ADE80" fill-opacity=".12"/>
+    <path d="M1088 181H1097L1104 167L1113 193L1120 176H1130" stroke="#6EE7A0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+
+    <rect x="1221" y="134" width="147" height="92" rx="13" fill="#16291E" stroke="#4ADE80" stroke-width="1.7"/>
+    <path d="M1240 152H1256V168H1240Z" fill="#4ADE80" opacity=".20" stroke="#4ADE80" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M1244 160L1247 163L1253 157" stroke="#82E7A8" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1267 156H1344M1267 164H1326M1240 185H1344M1240 200H1313" stroke="#A4B8AC" stroke-width="3" stroke-linecap="round"/>
+    <g font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="600" letter-spacing="1.3" fill="#A9C7B5" text-anchor="middle">
+      <text x="886" y="65">TICKETS</text>
+      <text x="1109" y="113">SIGNAL</text>
+      <text x="1294" y="113">INCIDENT</text>
+    </g>
+  </g>
+  <rect x=".75" y=".75" width="1438.5" height="358.5" rx="22" fill="none" stroke="#34463D" stroke-width="1.5"/>
+</svg>
