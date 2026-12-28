@@ -1,6 +1,6 @@
 <div align="center">
 
-# SignalDesk
+# ![SignalDesk — AI-powered incident intelligence](docs/assets/signaldesk-banner.svg)
 
 ### AI-Powered Incident Intelligence Platform built with the Lemma SDK
 
